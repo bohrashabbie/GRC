@@ -5,6 +5,11 @@ action, so nothing books one automatically. The admin shows the matched Porter
 area first and staff can change it, because Porter's area names are spelled
 differently from ours (BNEID AL GAR, Bneid Al Qar) and a wrong guess would
 send the driver to the wrong place.
+
+Through Porter's API (account number and API key, preferred) GR8's pickup
+address comes from the PORTER_PICKUP_* settings and staff can cancel a booking
+until it is out for delivery; through the older website login the pickup is the
+Porter account's default address and cancelling is done on Porter's site.
 """
 
 from __future__ import annotations
@@ -14,12 +19,13 @@ import logging
 import re
 import threading
 from datetime import datetime, timezone
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import kuwait, porter
+from app.config import settings
 from app.database import SessionLocal
 from app.middleware.error import BusinessRuleError, ConflictError, NotFoundError
 from app.models.catalog import Carrier
@@ -119,11 +125,37 @@ def _get_order(db: Session, order_id: int) -> Order:
     return order
 
 
+def api_pickup(porter_areas: list[dict]) -> dict[str, str] | None:
+    """GR8's pickup address for API bookings, from the PORTER_PICKUP_*
+    settings, with its area resolved to Porter's id. None until all are set
+    and the area is one Porter knows."""
+    values = {
+        "name": settings.porter_pickup_name.strip(),
+        "contact": settings.porter_pickup_contact.strip(),
+        "phone": _phone(settings.porter_pickup_phone),
+        "address": settings.porter_pickup_address.strip(),
+    }
+    wanted = _norm(settings.porter_pickup_area.replace("-", " "))
+    area = next((a for a in porter_areas if _norm(a["name"].replace("-", " ")) == wanted), None) if wanted else None
+    if not all(values.values()) or area is None:
+        return None
+    return values | {"area_id": area["id"]}
+
+
+def _cancellable(shipment: Shipment | None) -> bool:
+    return (
+        porter.can_cancel()
+        and shipment is not None
+        and shipment.status not in FINAL_STATUSES
+        and shipment.status != "out_for_delivery"
+    )
+
+
 def preview(db: Session, order_id: int) -> dict:
     """What the admin's send form needs: services, areas, and our best guesses."""
     order = _get_order(db, order_id)
     shipment = latest_shipment(db, order_id)
-    result = {"enabled": porter.is_enabled(), "shipment": shipment_out(shipment)}
+    result = {"enabled": porter.is_enabled(), "shipment": shipment_out(shipment), "can_cancel": _cancellable(shipment)}
     if not porter.is_enabled() or (shipment and shipment.status != "cancelled"):
         return result
     address = _shipping_address(db, order_id)
@@ -132,6 +164,8 @@ def preview(db: Session, order_id: int) -> dict:
         porter_services = porter.services()
     except porter.PorterError as exc:
         raise BusinessRuleError(f"Porter Express could not be reached: {exc}", code="porter_unavailable") from exc
+    if porter.mode() == "api" and api_pickup(porter_areas) is None:
+        result["pickup_missing"] = True
     suggested = suggest_area(address, porter_areas)
     items = db.execute(select(OrderItem).where(OrderItem.order_id == order_id)).scalars().all()
     pieces = sum(item.qty for item in items) or 1
@@ -272,6 +306,63 @@ def build_payload(order: Order, address: OrderAddress, *, account: dict, service
     }
 
 
+def build_api_payload(order: Order, address: OrderAddress, *, pickup: dict[str, str], service_code: str,
+                      area_id: str, weight: Decimal, pieces: int, description: str) -> dict:
+    """The shipment in the shape Porter's customer API documents (``Save``).
+    Paid online in advance, so nothing is collected on delivery: no Payment
+    block. The weight is split across the pieces to the gram."""
+    phone = _phone(address.phone_e164)
+    street = ", ".join(p for p in (address.district, address.line1) if p)
+    total = weight.quantize(Decimal("0.001"))
+    each = (total / pieces).quantize(Decimal("0.001"), rounding=ROUND_DOWN)
+    weights = [total - each * (pieces - 1)] + [each] * (pieces - 1)
+    packages = []
+    for i, piece_weight in enumerate(weights):
+        package = {
+            "PackageDescription": description[:100] if pieces == 1 else f"{description[:80]} ({i + 1}/{pieces})",
+            "ActualWeight": float(piece_weight),
+        }
+        if i == 0:
+            package["GoodsCost"] = float(order.grand_total)
+            package["GoodsCostCurrencyCode"] = "KWD"
+        packages.append(package)
+    detail = {"ShipmentType": 1, "RoundTrip": False}  # 1: not documents
+    if address.line2:
+        detail["Notes1"] = address.line2[:100]
+    consignee = {
+        "ConsigneeName": address.recipient_name[:100],
+        "Address": {
+            "LocationName": address.recipient_name[:100],
+            "ContactPerson": address.recipient_name[:100],
+            "FullAddress": f"{address.city}, {street}"[:250],
+            "LandMark": (address.line2 or "")[:100],
+            "Phone": phone,
+            "CellNo": phone,
+            "EncryptedAreaId": area_id,
+        },
+    }
+    if order.email:
+        consignee["Email"] = order.email
+    return {
+        "ProductCode": service_code,
+        "Reference2": order.order_number,
+        "ShipmentDetail": detail,
+        "ShipmentShipper": {
+            "Reference1": order.order_number,
+            "Address": {
+                "LocationName": pickup["name"],
+                "ContactPerson": pickup["contact"],
+                "FullAddress": pickup["address"],
+                "Phone": pickup["phone"],
+                "CellNo": pickup["phone"],
+                "EncryptedAreaId": pickup["area_id"],
+            },
+        },
+        "ShipmentConsignee": consignee,
+        "Packages": packages,
+    }
+
+
 def _carrier(db: Session) -> Carrier:
     carrier = db.execute(select(Carrier).where(Carrier.code == CARRIER_CODE)).scalar_one_or_none()
     if carrier is None:
@@ -305,14 +396,23 @@ def send_order(db: Session, order_id: int, *, service_code: str, area_id: str, w
         raise BusinessRuleError("Choose a Porter service.", code="invalid_service")
 
     try:
-        account = porter.account()
         service = porter.services().get(service_code)
         if service is None:
             raise BusinessRuleError("That service is not on this Porter account.", code="invalid_service")
-        if area_id not in {a["id"] for a in porter.areas()}:
+        porter_areas = porter.areas()
+        if area_id not in {a["id"] for a in porter_areas}:
             raise BusinessRuleError("Choose the delivery area from Porter's list.", code="invalid_area")
-        payload = build_payload(order, address, account=account, service_id=service["id"], area_id=area_id,
-                                weight=weight, pieces=pieces, description=description)
+        if porter.mode() == "api":
+            pickup = api_pickup(porter_areas)
+            if pickup is None:
+                raise BusinessRuleError(
+                    "GR8's pickup address for Porter is not set on the server (PORTER_PICKUP_*).", code="pickup_missing"
+                )
+            payload = build_api_payload(order, address, pickup=pickup, service_code=service_code, area_id=area_id,
+                                        weight=weight, pieces=pieces, description=description)
+        else:
+            payload = build_payload(order, address, account=porter.account(), service_id=service["id"],
+                                    area_id=area_id, weight=weight, pieces=pieces, description=description)
         booked = porter.create_shipment(payload)
     except porter.PorterError as exc:
         log.error("order %s: Porter booking failed: %s", order.order_number, exc)
@@ -388,14 +488,43 @@ def refresh_status(db: Session, shipment: Shipment) -> Shipment:
     return shipment
 
 
-def label(db: Session, order_id: int) -> str:
+def label(db: Session, order_id: int) -> dict[str, str]:
+    """``{"url"}`` of Porter's PDF (API) or ``{"html"}`` (website login)."""
     shipment = latest_shipment(db, order_id)
     if shipment is None or not shipment.tracking_number:
         raise NotFoundError("This order has not been sent to Porter Express.")
     try:
-        return porter.label_html([shipment.tracking_number])
+        return porter.label(shipment.tracking_number)
     except porter.PorterError as exc:
         raise BusinessRuleError(f"Porter Express could not produce the label: {exc}", code="porter_unavailable") from exc
+
+
+def cancel_shipment(db: Session, order_id: int, *, actor_user_id: int) -> Shipment:
+    """Cancel the Porter booking before it goes out for delivery (API only).
+    The order can then be sent again."""
+    shipment = latest_shipment(db, order_id)
+    if shipment is None or not shipment.tracking_number:
+        raise NotFoundError("This order has not been sent to Porter Express.")
+    if not _cancellable(shipment):
+        raise BusinessRuleError("This booking can no longer be cancelled here.", code="cannot_cancel")
+    try:
+        porter.cancel(shipment.tracking_number)
+    except porter.PorterError as exc:
+        raise BusinessRuleError(f"Porter Express refused to cancel: {exc}", code="porter_refused") from exc
+    before = shipment.status
+    shipment.status = "cancelled"
+    audit_service.record(
+        db,
+        actor_user_id=actor_user_id,
+        action="order.shipment_cancelled",
+        entity_type="order",
+        entity_id=shipment.order_id,
+        before={"shipment_status": before},
+        after={"shipment_status": "cancelled", "tracking_number": shipment.tracking_number},
+    )
+    db.commit()
+    db.refresh(shipment)
+    return shipment
 
 
 def shipment_out(shipment: Shipment | None) -> dict | None:

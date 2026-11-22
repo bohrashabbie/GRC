@@ -587,7 +587,10 @@ export const shippingApi = {
     api.post<PorterShipment>(`/orders/${orderId}/porter`, payload),
   refresh: (orderId: number) =>
     api.post<{ shipment: PorterShipment | null }>(`/orders/${orderId}/porter/refresh`),
-  label: (orderId: number) => api.get<{ html: string }>(`/orders/${orderId}/porter/label`),
+  /** A PDF link through Porter's API, or printable HTML through the website login. */
+  label: (orderId: number) => api.get<{ html?: string; url?: string }>(`/orders/${orderId}/porter/label`),
+  cancel: (orderId: number) =>
+    api.post<{ shipment: PorterShipment | null }>(`/orders/${orderId}/porter/cancel`),
 }
 
 /* -------------------------------------------------------------------------- */

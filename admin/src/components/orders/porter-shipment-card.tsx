@@ -29,7 +29,9 @@ import { queryKeys } from "@/lib/query/keys"
 /**
  * Porter Express for one order: send it, then show its tracking number, label
  * and delivery status. Sending is a real courier booking, so it is always a
- * person's decision, made in a form that shows what will be booked.
+ * person's decision, made in a form that shows what will be booked. Through
+ * Porter's API the label is a PDF and the booking can be cancelled here until
+ * it is out for delivery.
  */
 export function PorterShipmentCard({ orderId, isPaid }: { orderId: number; isPaid: boolean }) {
   const t = useTranslations("orders.porter")
@@ -38,6 +40,7 @@ export function PorterShipmentCard({ orderId, isPaid }: { orderId: number; isPai
   const queryClient = useQueryClient()
   const [isSending, setIsSending] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [isCancelling, setIsCancelling] = useState(false)
 
   const { data, isLoading, error } = useQuery({
     queryKey: queryKeys.orders.porter(orderId),
@@ -61,14 +64,34 @@ export function PorterShipmentCard({ orderId, isPaid }: { orderId: number; isPai
     // Opened before the request so the browser treats it as the click's own window.
     const win = window.open("", "_blank")
     try {
-      const { html } = await shippingApi.label(orderId)
-      win?.document.open()
-      win?.document.write(html)
-      win?.document.close()
-      win?.setTimeout(() => win.print(), 400)
+      if (win) win.opener = null
+      const label = await shippingApi.label(orderId)
+      if (label.url?.startsWith("https://")) {
+        // Porter's API: a 4x6 PDF the browser opens and prints.
+        if (win) win.location.href = label.url
+      } else {
+        win?.document.open()
+        win?.document.write(label.html ?? "")
+        win?.document.close()
+        win?.setTimeout(() => win.print(), 400)
+      }
     } catch (err) {
       win?.close()
       toast.error(getErrorMessage(err, c("unknownError")))
+    }
+  }
+
+  async function cancelBooking() {
+    if (!window.confirm(t("cancelConfirm"))) return
+    setIsCancelling(true)
+    try {
+      await shippingApi.cancel(orderId)
+      toast.success(t("cancelled"))
+      await queryClient.invalidateQueries({ queryKey: queryKeys.orders.porter(orderId) })
+    } catch (err) {
+      toast.error(getErrorMessage(err, c("unknownError")))
+    } finally {
+      setIsCancelling(false)
     }
   }
 
@@ -114,6 +137,13 @@ export function PorterShipmentCard({ orderId, isPaid }: { orderId: number; isPai
               <Button size="sm" variant="ghost" onClick={refresh} disabled={isRefreshing}>
                 {isRefreshing ? c("loading") : t("refresh")}
               </Button>
+              {data.can_cancel && (
+                <RequirePermission permission={PERMISSIONS.shipmentManage}>
+                  <Button size="sm" variant="ghost" onClick={cancelBooking} disabled={isCancelling}>
+                    {isCancelling ? c("loading") : t("cancelBooking")}
+                  </Button>
+                </RequirePermission>
+              )}
             </div>
           </>
         ) : data.is_kuwait === false ? (
@@ -123,6 +153,7 @@ export function PorterShipmentCard({ orderId, isPaid }: { orderId: number; isPai
         ) : (
           <>
             <p className="text-muted-foreground">{t("notSent")}</p>
+            {data.pickup_missing && <p className="text-destructive">{t("pickupMissing")}</p>}
             <RequirePermission permission={PERMISSIONS.shipmentManage}>
               <Button size="sm" onClick={() => setIsSending(true)}>
                 {t("send")}

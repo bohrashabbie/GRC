@@ -122,8 +122,18 @@ def porter_refresh(order_id: int, db: Session = Depends(get_db), _user=Depends(r
 
 @router.get("/{order_id}/porter/label")
 def porter_label(order_id: int, db: Session = Depends(get_db), _user=Depends(require("shipment.manage"))) -> dict:
-    """Porter's printable label, as HTML the admin opens in a print window."""
-    return {"html": shipping_service.label(db, order_id)}
+    """Porter's printable label: ``{"url"}`` of a PDF (Porter's API) or
+    ``{"html"}`` the admin opens in a print window (website login)."""
+    return shipping_service.label(db, order_id)
+
+
+@router.post("/{order_id}/porter/cancel")
+def porter_cancel(
+    order_id: int, db: Session = Depends(get_db), current_user: User = Depends(require("shipment.manage"))
+) -> dict:
+    """Cancel the Porter booking before it goes out for delivery."""
+    shipment = shipping_service.cancel_shipment(db, order_id, actor_user_id=current_user.id)
+    return {"shipment": shipping_service.shipment_out(shipment)}
 
 
 # Permission keys used by this router: order.view, order.update_status, order.note, order.refund, shipment.manage

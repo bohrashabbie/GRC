@@ -48,7 +48,15 @@ services:
       HESABE_SECRET_KEY: ${HESABE_SECRET_KEY:-}
       HESABE_IV_KEY: ${HESABE_IV_KEY:-}
       # Porter Express courier. Optional: leave empty and the admin's
-      # "Send to Porter Express" is off.
+      # "Send to Porter Express" is off. The API key wins over the login.
+      PORTER_API_BASE: ${PORTER_API_BASE:-https://api.porterex.com/api/CustomerShipment/}
+      PORTER_ACCOUNT_NO: ${PORTER_ACCOUNT_NO:-}
+      PORTER_API_KEY: ${PORTER_API_KEY:-}
+      PORTER_PICKUP_NAME: ${PORTER_PICKUP_NAME:-}
+      PORTER_PICKUP_CONTACT: ${PORTER_PICKUP_CONTACT:-}
+      PORTER_PICKUP_PHONE: ${PORTER_PICKUP_PHONE:-}
+      PORTER_PICKUP_ADDRESS: ${PORTER_PICKUP_ADDRESS:-}
+      PORTER_PICKUP_AREA: ${PORTER_PICKUP_AREA:-}
       PORTER_BASE_URL: ${PORTER_BASE_URL:-}
       PORTER_EMAIL: ${PORTER_EMAIL:-}
       PORTER_PASSWORD: ${PORTER_PASSWORD:-}

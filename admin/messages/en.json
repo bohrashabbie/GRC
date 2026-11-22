@@ -887,6 +887,10 @@
       "sentOn": "Sent {date}",
       "printLabel": "Print label",
       "refresh": "Update status",
+      "cancelBooking": "Cancel booking",
+      "cancelConfirm": "Cancel this Porter booking? The courier will not come. You can send the order again afterwards.",
+      "cancelled": "Porter booking cancelled.",
+      "pickupMissing": "GR8's pickup address for Porter is not set on the server yet, so sending will be refused.",
       "statuses": {
         "created": "Booked",
         "in_transit": "In transit",

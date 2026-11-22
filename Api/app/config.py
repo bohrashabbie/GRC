@@ -35,9 +35,22 @@ class Settings(BaseSettings):
     hesabe_access_code: str = ""
     hesabe_secret_key: str = ""
     hesabe_iv_key: str = ""
-    # Porter Express, the courier. Leave any empty and sending orders is off.
-    # Signs in with the Porter portal account (support@...), so these are that
-    # login: base URL https://api.porterex.com.
+    # Porter Express, the courier. Preferred: Porter's customer API, with the
+    # account number and the API key from Porter's My Portal -> API settings.
+    # The base is the live API; Porter's test system is
+    # https://stage-api.porterex.com/api/CustomerShipment/. Through the API the
+    # driver collects from the PORTER_PICKUP_* address below; the area is
+    # Porter's name for it, e.g. "MUBARAK AL KABIR-SABAH AL SALEM".
+    porter_api_base: str = "https://api.porterex.com/api/CustomerShipment/"
+    porter_account_no: str = ""
+    porter_api_key: str = ""
+    porter_pickup_name: str = ""
+    porter_pickup_contact: str = ""
+    porter_pickup_phone: str = ""
+    porter_pickup_address: str = ""
+    porter_pickup_area: str = ""
+    # Fallback while no API key is set: the Porter portal login (support@...),
+    # base URL https://api.porterex.com. Leave both ways empty and sending is off.
     porter_base_url: str = ""
     porter_email: str = ""
     porter_password: str = ""

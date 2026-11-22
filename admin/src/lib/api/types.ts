@@ -1318,6 +1318,10 @@ export interface PorterShipment {
 export interface PorterPreview {
   enabled: boolean
   shipment: PorterShipment | null
+  /** Only through Porter's API, and only before it is out for delivery. */
+  can_cancel?: boolean
+  /** Through Porter's API, when PORTER_PICKUP_* is not set on the server. */
+  pickup_missing?: boolean
   is_kuwait?: boolean
   services?: { code: string; name: string }[]
   default_service?: string
