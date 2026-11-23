@@ -133,3 +133,62 @@ def test_out_for_delivery_cannot_be_cancelled(api, monkeypatch):
     monkeypatch.setattr(shipping_service, "latest_shipment", lambda db, order_id: shipment)
     with pytest.raises(BusinessRuleError):
         shipping_service.cancel_shipment(None, 1, actor_user_id=1)
+
+
+class TestWebhook:
+    """Porter pushes status changes to /shop/v1/shipping/porter/webhook."""
+
+    @pytest.fixture
+    def client(self, monkeypatch):
+        from fastapi.testclient import TestClient
+
+        from app.database import get_db
+        from app.main import app
+
+        calls: list = []
+        monkeypatch.setattr(settings, "porter_webhook_key", "hook-key")
+        monkeypatch.setattr(shipping_service, "handle_webhook", lambda db, payload: calls.append(payload) or True)
+        app.dependency_overrides[get_db] = lambda: None
+        try:
+            yield TestClient(app), calls  # no lifespan: the half-hourly sync is not started
+        finally:
+            app.dependency_overrides.pop(get_db, None)
+
+    def test_a_missing_or_wrong_key_is_refused(self, client):
+        http, calls = client
+        url = "/shop/v1/shipping/porter/webhook"
+        assert http.post(url, json={"Shipmentno": "A1"}).status_code == 401
+        assert http.post(url, json={"Shipmentno": "A1"}, headers={"x-api-key": "wrong"}).status_code == 401
+        assert calls == []
+
+    def test_the_right_key_is_accepted(self, client):
+        http, calls = client
+        r = http.post("/shop/v1/shipping/porter/webhook", headers={"x-api-key": "hook-key"},
+                      json={"Shipmentno": "PEXKW1", "StatusCode": "OFD", "StatusDesc": "Out for delivery"})
+        assert r.status_code == 200 and calls == [{"Shipmentno": "PEXKW1", "StatusCode": "OFD", "StatusDesc": "Out for delivery"}]
+
+    def test_no_key_on_the_server_refuses_everything(self, client, monkeypatch):
+        http, calls = client
+        monkeypatch.setattr(settings, "porter_webhook_key", "")
+        assert http.post("/shop/v1/shipping/porter/webhook", headers={"x-api-key": ""}, json={}).status_code == 401
+        assert calls == []
+
+
+class TestWebhookHandling:
+    @staticmethod
+    def _db(shipment):
+        return SimpleNamespace(execute=lambda query: SimpleNamespace(scalar_one_or_none=lambda: shipment))
+
+    def test_the_status_is_read_back_from_porter_not_the_call(self, monkeypatch):
+        shipment = SimpleNamespace(status="created", tracking_number="PEXKW1")
+        refreshed: list = []
+        monkeypatch.setattr(shipping_service, "refresh_status", lambda db, s: refreshed.append(s))
+        assert shipping_service.handle_webhook(self._db(shipment), {"Shipmentno": "PEXKW1", "StatusCode": "DELIVERED"})
+        assert refreshed == [shipment] and shipment.status == "created"
+
+    def test_unknown_settled_or_empty_calls_are_ignored(self, monkeypatch):
+        monkeypatch.setattr(shipping_service, "refresh_status", lambda db, s: pytest.fail("must not refresh"))
+        assert not shipping_service.handle_webhook(self._db(None), {"Shipmentno": "NOPE"})
+        assert not shipping_service.handle_webhook(self._db(SimpleNamespace(status="delivered")), {"Shipmentno": "A1"})
+        assert not shipping_service.handle_webhook(self._db(None), {})
+        assert not shipping_service.handle_webhook(self._db(None), ["not", "a", "dict"])

@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     porter_base_url: str = ""
     porter_email: str = ""
     porter_password: str = ""
+    # Porter calls /shop/v1/shipping/porter/webhook with this in x-api-key when a
+    # parcel's status changes. Empty refuses every call; the half-hourly sync
+    # keeps statuses current either way.
+    porter_webhook_key: str = ""
     # This API as the public internet reaches it. Hesabe sends customers and
     # webhooks here, so unlike storefront_base_url it must be the API's origin.
     shop_api_public_url: str = "http://localhost:8000"

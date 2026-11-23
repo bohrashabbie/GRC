@@ -60,6 +60,7 @@ services:
       PORTER_BASE_URL: ${PORTER_BASE_URL:-}
       PORTER_EMAIL: ${PORTER_EMAIL:-}
       PORTER_PASSWORD: ${PORTER_PASSWORD:-}
+      PORTER_WEBHOOK_KEY: ${PORTER_WEBHOOK_KEY:-}
     volumes:
       - uploads:/app/uploads
     depends_on:

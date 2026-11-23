@@ -488,6 +488,29 @@ def refresh_status(db: Session, shipment: Shipment) -> Shipment:
     return shipment
 
 
+def handle_webhook(db: Session, payload: object) -> bool:
+    """Porter says a parcel's status changed. Like Hesabe's webhook, the body is
+    only a prompt: the status is read back from Porter's tracking, so a stale or
+    out-of-order call cannot set a wrong one. Unknown or settled parcels are
+    ignored. Returns whether a shipment was looked up."""
+    if not isinstance(payload, dict):
+        return False
+    awb = str(payload.get("Shipmentno") or payload.get("ShipmentNo") or payload.get("AwbNo") or "").strip()
+    if not awb:
+        return False
+    shipment = db.execute(
+        select(Shipment)
+        .join(Carrier, Carrier.id == Shipment.carrier_id)
+        .where(Carrier.code == CARRIER_CODE, Shipment.tracking_number == awb)
+        .order_by(Shipment.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    if shipment is None or shipment.status in FINAL_STATUSES:
+        return False
+    refresh_status(db, shipment)
+    return True
+
+
 def label(db: Session, order_id: int) -> dict[str, str]:
     """``{"url"}`` of Porter's PDF (API) or ``{"html"}`` (website login)."""
     shipment = latest_shipment(db, order_id)

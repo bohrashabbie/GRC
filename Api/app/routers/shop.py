@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 from decimal import Decimal
 from typing import Literal
 
@@ -41,6 +42,7 @@ from app.services import (
     coupon_service,
     fx_service,
     payment_service,
+    shipping_service,
     shop_service,
 )
 
@@ -307,6 +309,23 @@ async def hesabe_webhook(request: Request, db: Session = Depends(get_db)):
     """Always 200: the body is only a prompt to go and ask Hesabe, so there is
     nothing a retry could add."""
     await run_in_threadpool(payment_service.handle_webhook, db, await request.body())
+    return {"received": True}
+
+
+@router.post("/shipping/porter/webhook", include_in_schema=False)
+async def porter_webhook(request: Request, db: Session = Depends(get_db)):
+    """Porter Express pushes a parcel's status change here with the agreed key in
+    ``x-api-key``. A wrong or missing key is refused; anything else gets 200 so
+    Porter does not retry, and the status is read back from Porter itself."""
+    expected = settings.porter_webhook_key
+    given = request.headers.get("x-api-key", "")
+    if not expected or not hmac.compare_digest(given.encode(), expected.encode()):
+        raise AuthenticationError("invalid key")
+    try:
+        payload = await request.json()
+    except ValueError:
+        payload = None
+    await run_in_threadpool(shipping_service.handle_webhook, db, payload)
     return {"received": True}
 
 
