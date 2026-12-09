@@ -19,17 +19,19 @@ export function CategoryTiles({ categories }: { categories: CategoryNode[] }) {
   return (
     <ul className="-mx-5 flex snap-x snap-mandatory gap-6 overflow-x-auto px-5 pb-2 md:mx-0 md:grid md:grid-cols-4 md:gap-x-6 md:gap-y-8 md:overflow-visible md:px-0 lg:grid-cols-7 lg:gap-x-5">
       {categories.map((category) => (
-        <li key={category.slug} className="w-28 shrink-0 snap-start sm:w-32 md:w-auto">
+        <li key={category.slug} className="w-24 shrink-0 snap-start sm:w-28 md:w-auto">
           <Link
             href={`/c/${category.slug}`}
             className="group flex flex-col items-center gap-3.5 outline-none"
           >
-            <span className="relative block aspect-square w-full overflow-hidden rounded-full bg-sand-100 ring-1 ring-inset ring-hairline-strong transition-[box-shadow,transform] duration-300 ease-out-soft group-hover:-translate-y-0.5 group-hover:ring-2 group-hover:ring-gold-500 group-focus-visible:ring-2 group-focus-visible:ring-gold-500">
+            {/* Capped on wider screens so a short row of departments does not
+                turn into dinner-plate circles. */}
+            <span className="relative block aspect-square w-full overflow-hidden rounded-full md:max-w-32 lg:max-w-36 bg-sand-100 ring-1 ring-inset ring-hairline-strong transition-[box-shadow,transform] duration-300 ease-out-soft group-hover:-translate-y-0.5 group-hover:ring-2 group-hover:ring-gold-500 group-focus-visible:ring-2 group-focus-visible:ring-gold-500">
               {category.image ? (
                 <>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    {...imageProps(category.image, "(min-width: 1024px) 14vw, (min-width: 768px) 25vw, 128px")}
+                    {...imageProps(category.image, "(min-width: 768px) 144px, 112px")}
                     alt=""
                     loading="lazy"
                     decoding="async"
