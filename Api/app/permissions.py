@@ -37,9 +37,7 @@ PERMISSIONS: list[PermissionDef] = [
     PermissionDef("variant.price_edit", "catalog", "Edit variant price, compare-at price, cost price", is_dangerous=True),
     # inventory & purchasing
     PermissionDef("inventory.view", "inventory", "View stock levels and movements"),
-    PermissionDef("stock.adjust", "inventory", "Manually adjust stock levels", is_dangerous=True),
-    PermissionDef("stock.transfer", "inventory", "Create and receive stock transfers"),
-    PermissionDef("stock.count", "inventory", "Run and apply stock counts"),
+    PermissionDef("stock.adjust", "inventory", "Set a variant's stock on the product form", is_dangerous=True),
     PermissionDef("location.manage", "inventory", "Create/edit locations"),
     PermissionDef("supplier.manage", "inventory", "Create/edit suppliers"),
     PermissionDef("purchase_order.manage", "inventory", "Create/edit/approve purchase orders"),
@@ -54,16 +52,23 @@ PERMISSIONS: list[PermissionDef] = [
     # customers
     PermissionDef("customer.view", "customers", "View customer accounts and addresses"),
     PermissionDef("customer.update", "customers", "Edit customer accounts and addresses"),
+    PermissionDef("contact.view", "customers", "View contact form submissions"),
+    PermissionDef("contact.manage", "customers", "Mark contact form submissions read/closed"),
     # marketing
     PermissionDef("marketing.view", "marketing", "View marketing configuration"),
     # cms — banners, menus, static pages
     PermissionDef("cms.view", "marketing", "View banners, menus and static pages"),
     PermissionDef("cms.banner.manage", "marketing", "Create/edit/remove home and category banners"),
-    PermissionDef("cms.menu.manage", "marketing", "Create/edit navigation menus and their items"),
-    PermissionDef("cms.page.manage", "marketing", "Create/edit static pages"),
+    PermissionDef("cms.menu.manage", "marketing", "Add, edit and remove navigation menu items"),
+    PermissionDef("cms.page.manage", "marketing", "Create and edit static pages"),
     PermissionDef("cms.page.publish", "marketing", "Publish or unpublish a static page"),
+    # coupons — discount codes shoppers type at checkout
+    PermissionDef("coupon.view", "marketing", "View discount codes"),
+    PermissionDef("coupon.manage", "marketing", "Create, edit and remove discount codes"),
     # finance
     PermissionDef("finance.view", "finance", "View financial reports and exports"),
+    # analytics
+    PermissionDef("analytics.view", "analytics", "View dashboard analytics (revenue, orders, top products, stock)"),
 ]
 
 DEFAULT_ROLES: list[dict] = [
@@ -141,8 +146,6 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
     "inventory_clerk": [
         "inventory.view",
         "stock.adjust",
-        "stock.transfer",
-        "stock.count",
         "location.manage",
         "supplier.manage",
         "purchase_order.manage",
@@ -157,19 +160,30 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "return.manage",
         "customer.view",
         "inventory.view",
+        "analytics.view",
     ],
-    "support": ["order.view", "order.note", "customer.view", "customer.update"],
+    "support": [
+        "order.view",
+        "order.note",
+        "customer.view",
+        "customer.update",
+        "contact.view",
+        "contact.manage",
+    ],
     "marketing": [
         "marketing.view",
         "catalog.view",
         "customer.view",
+        "contact.view",
         "cms.view",
         "cms.banner.manage",
         "cms.menu.manage",
         "cms.page.manage",
         "cms.page.publish",
+        "coupon.view",
+        "coupon.manage",
     ],
-    "accountant": ["finance.view", "order.view", "audit.view", "settings.view"],
+    "accountant": ["finance.view", "order.view", "audit.view", "settings.view", "analytics.view"],
 }
 
 

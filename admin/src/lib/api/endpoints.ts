@@ -1,5 +1,9 @@
 import { api, apiUpload } from "./client"
 import type {
+  PorterPreview,
+  PorterSendIn,
+  PorterShipment,
+  AnalyticsRange,
   AuditListParams,
   AuditLogOut,
   BrandCreate,
@@ -11,10 +15,15 @@ import type {
   CategoryUpdate,
   CurrentUserOut,
   CursorPage,
+  DeletionResult,
+  ContactMessageOut,
+  ContactMessageUpdate,
   CustomerAddressCreate,
   CustomerAddressOut,
   CustomerAddressUpdate,
   CustomerOut,
+  CustomerSegment,
+  SubscriberOut,
   CustomerUpdate,
   GenerateVariantsRequest,
   GoodsReceiptCreate,
@@ -22,8 +31,18 @@ import type {
   LocationCreate,
   LocationOut,
   LocationUpdate,
+  LowStockItemOut,
   MediaOut,
+  CategoryTypeCreate,
+  CategoryTypeOut,
+  CategoryTypeUpdate,
+  LocationTypeCreate,
+  LocationTypeOut,
+  LocationTypeUpdate,
   OptionCreate,
+  ProductTypeCreate,
+  ProductTypeOut,
+  ProductTypeUpdate,
   OptionOut,
   OptionUpdate,
   OptionValueCreate,
@@ -42,6 +61,7 @@ import type {
   ProductMediaItemOut,
   ProductMediaOut,
   ProductOut,
+  ProductStockUpdate,
   ProductUpdate,
   PurchaseOrderCreate,
   PurchaseOrderOut,
@@ -50,19 +70,13 @@ import type {
   RoleDetailOut,
   SettingOut,
   SettingUpdate,
-  StockAdjustRequest,
-  StockCountCreate,
-  StockCountOut,
-  StockCountRecordRequest,
-  StockLevelOut,
-  StockMovementOut,
+  StatusBreakdownOut,
+  SummaryOut,
   SupplierCreate,
   SupplierOut,
   SupplierUpdate,
-  TransferCreate,
-  TransferDispatchRequest,
-  TransferOut,
-  TransferReceiveRequest,
+  TimeseriesOut,
+  TopProductOut,
   UserCreate,
   UserListParams,
   UserOut,
@@ -76,12 +90,14 @@ import type {
   BannerCreate,
   BannerUpdate,
   MenuOut,
-  MenuCreate,
   MenuUpdate,
   MenuItemOut,
   MenuItemCreate,
   MenuItemUpdate,
   PageOut,
+  CouponCreate,
+  CouponOut,
+  CouponUpdate,
   PageCreate,
   PageUpdate,
 } from "./types"
@@ -186,8 +202,8 @@ export const brandsApi = {
   create: (payload: BrandCreate) => api.post<BrandOut>("/brands", payload),
   update: (brandId: number, payload: BrandUpdate) =>
     api.patch<BrandOut>(`/brands/${brandId}`, payload),
-  /** Soft-delete: sets is_active false, never removes the row. */
-  deactivate: (brandId: number) => api.del(`/brands/${brandId}`),
+  /** Removes the brand, or deactivates it when products still use it. */
+  delete: (brandId: number) => api.del<DeletionResult>(`/brands/${brandId}`),
 }
 
 /* -------------------------------------------------------------------------- */
@@ -224,12 +240,63 @@ export const categoriesApi = {
     api.post<CategoryOut>("/categories", payload),
   update: (categoryId: number, payload: CategoryUpdate) =>
     api.patch<CategoryOut>(`/categories/${categoryId}`, payload),
-  deactivate: (categoryId: number) => api.del(`/categories/${categoryId}`),
+  /** Removes the category, or deactivates it when it still has products or
+   * sub-categories. */
+  delete: (categoryId: number) =>
+    api.del<DeletionResult>(`/categories/${categoryId}`),
 }
 
 /* -------------------------------------------------------------------------- */
 /* Catalog — options & option values                                           */
 /* -------------------------------------------------------------------------- */
+
+export const locationTypesApi = {
+  /** Not paginated: a short vocabulary the location form needs all of. */
+  list: (params: { is_active?: boolean | null } = {}, signal?: AbortSignal) =>
+    api.get<LocationTypeOut[]>("/location-types", {
+      query: { is_active: params.is_active ?? undefined },
+      signal,
+    }),
+  create: (payload: LocationTypeCreate) =>
+    api.post<LocationTypeOut>("/location-types", payload),
+  update: (locationTypeId: number, payload: LocationTypeUpdate) =>
+    api.patch<LocationTypeOut>(`/location-types/${locationTypeId}`, payload),
+  /** Refused while places still carry the type. */
+  delete: (locationTypeId: number) =>
+    api.del<DeletionResult>(`/location-types/${locationTypeId}`),
+}
+
+export const categoryTypesApi = {
+  /** Not paginated: a short vocabulary the categories page needs all of. */
+  list: (params: { is_active?: boolean | null } = {}, signal?: AbortSignal) =>
+    api.get<CategoryTypeOut[]>("/category-types", {
+      query: { is_active: params.is_active ?? undefined },
+      signal,
+    }),
+  create: (payload: CategoryTypeCreate) =>
+    api.post<CategoryTypeOut>("/category-types", payload),
+  update: (categoryTypeId: number, payload: CategoryTypeUpdate) =>
+    api.patch<CategoryTypeOut>(`/category-types/${categoryTypeId}`, payload),
+  /** Refused while categories are still filed under it. */
+  delete: (categoryTypeId: number) =>
+    api.del<DeletionResult>(`/category-types/${categoryTypeId}`),
+}
+
+export const productTypesApi = {
+  /** Not paginated: a short vocabulary the product form needs all of. */
+  list: (params: { is_active?: boolean | null } = {}, signal?: AbortSignal) =>
+    api.get<ProductTypeOut[]>("/product-types", {
+      query: { is_active: params.is_active ?? undefined },
+      signal,
+    }),
+  create: (payload: ProductTypeCreate) =>
+    api.post<ProductTypeOut>("/product-types", payload),
+  update: (productTypeId: number, payload: ProductTypeUpdate) =>
+    api.patch<ProductTypeOut>(`/product-types/${productTypeId}`, payload),
+  /** Refused while products still carry the type; the error says how many. */
+  delete: (productTypeId: number) =>
+    api.del<DeletionResult>(`/product-types/${productTypeId}`),
+}
 
 export const optionsApi = {
   list: (
@@ -245,6 +312,10 @@ export const optionsApi = {
   create: (payload: OptionCreate) => api.post<OptionOut>("/options", payload),
   update: (optionId: number, payload: OptionUpdate) =>
     api.patch<OptionOut>(`/options/${optionId}`, payload),
+  /** Only retired options can go. Colour and Size are built in, and an option
+   * whose values are still on a variant is rejected outright — options have no
+   * inactive flag to fall back to. */
+  delete: (optionId: number) => api.del<DeletionResult>(`/options/${optionId}`),
 }
 
 export const optionValuesApi = {
@@ -266,6 +337,10 @@ export const optionValuesApi = {
     api.post<OptionValueOut>("/option-values", payload),
   update: (valueId: number, payload: OptionValueUpdate) =>
     api.patch<OptionValueOut>(`/option-values/${valueId}`, payload),
+  /** Removes the value, or retires it when variants or per-colour product
+   * images still use it. */
+  delete: (valueId: number) =>
+    api.del<DeletionResult>(`/option-values/${valueId}`),
 }
 
 /* -------------------------------------------------------------------------- */
@@ -309,11 +384,25 @@ export const productsApi = {
   create: (payload: ProductCreate) => api.post<ProductOut>("/products", payload),
   update: (productId: number, payload: ProductUpdate) =>
     api.patch<ProductOut>(`/products/${productId}`, payload),
+  /** Soft-delete: archives the product and preserves order history. */
+  delete: (productId: number) => api.del(`/products/${productId}`),
   setStatus: (productId: number, status: string) =>
     api.patch<ProductOut>(`/products/${productId}/status`, { status }),
+  /** Saves the whole stock column in one transaction. Needs stock.adjust. */
+  setStock: (productId: number, payload: ProductStockUpdate) =>
+    api.patch<ProductOut>(`/products/${productId}/stock`, payload),
   listVariants: (productId: number, signal?: AbortSignal) =>
     api.get<VariantOut[]>(`/products/${productId}/variants`, { signal }),
   /** The product's gallery, primary first, with each file inlined. */
+  detachMedia: (productId: number, productMediaId: number) =>
+    api.del(`/products/${productId}/media/${productMediaId}`),
+  setPrimaryMedia: (productId: number, productMediaId: number) =>
+    api.post<void>(`/products/${productId}/media/${productMediaId}/primary`),
+  /** Must list every image on the product, in the wanted order. */
+  reorderMedia: (productId: number, orderedIds: number[]) =>
+    api.post<void>(`/products/${productId}/media/reorder`, {
+      ordered_ids: orderedIds,
+    }),
   listMedia: (productId: number, signal?: AbortSignal) =>
     api.get<ProductMediaItemOut[]>(`/products/${productId}/media`, { signal }),
   /** Combinations are explicit; >300 for one product is rejected by the API. */
@@ -329,12 +418,21 @@ export const variantsApi = {
   /** Separate endpoint because price edits need variant.price_edit. */
   updatePrice: (variantId: number, payload: VariantPriceUpdate) =>
     api.patch<VariantOut>(`/variants/${variantId}/price`, payload),
-  discontinue: (variantId: number) => api.del(`/variants/${variantId}`),
+  /** Removes the variant, or discontinues it when order or stock history
+   *  refers to it. Refuses if it is the product's last live variant. */
+  delete: (variantId: number) =>
+    api.del<DeletionResult>(`/variants/${variantId}`),
+  /** Undoes a discontinue. */
+  reactivate: (variantId: number) =>
+    api.post<VariantOut>(`/variants/${variantId}/reactivate`),
 }
 
 /* -------------------------------------------------------------------------- */
-/* Inventory — locations                                                       */
+/* Locations                                                                   */
 /* -------------------------------------------------------------------------- */
+/* Stock is set per variant on the product form (productsApi.setStock). There is
+   no per-location adjustment, transfer or count surface; locations remain only
+   because role scoping and purchasing reference them. */
 
 export const locationsApi = {
   list: (
@@ -361,41 +459,10 @@ export const locationsApi = {
     api.post<LocationOut>("/locations", payload),
   update: (locationId: number, payload: LocationUpdate) =>
     api.patch<LocationOut>(`/locations/${locationId}`, payload),
-  deactivate: (locationId: number) => api.del(`/locations/${locationId}`),
-}
-
-/* -------------------------------------------------------------------------- */
-/* Inventory — stock, transfers, counts                                        */
-/* -------------------------------------------------------------------------- */
-
-export const stockApi = {
-  /** Levels across every location for one variant. */
-  levels: (variantId: number, signal?: AbortSignal) =>
-    api.get<StockLevelOut[]>("/stock", { query: { variant_id: variantId }, signal }),
-  /** Always writes a stock_movements ledger row in the same transaction. */
-  adjust: (payload: StockAdjustRequest) =>
-    api.post<StockMovementOut>("/stock/adjust", payload),
-}
-
-export const transfersApi = {
-  get: (transferId: number, signal?: AbortSignal) =>
-    api.get<TransferOut>(`/transfers/${transferId}`, { signal }),
-  create: (payload: TransferCreate) =>
-    api.post<TransferOut>("/transfers", payload),
-  dispatch: (transferId: number, payload: TransferDispatchRequest) =>
-    api.post<TransferOut>(`/transfers/${transferId}/dispatch`, payload),
-  receive: (transferId: number, payload: TransferReceiveRequest) =>
-    api.post<TransferOut>(`/transfers/${transferId}/receive`, payload),
-}
-
-export const countsApi = {
-  get: (countId: number, signal?: AbortSignal) =>
-    api.get<StockCountOut>(`/counts/${countId}`, { signal }),
-  create: (payload: StockCountCreate) =>
-    api.post<StockCountOut>("/counts", payload),
-  record: (countId: number, payload: StockCountRecordRequest) =>
-    api.post<StockCountOut>(`/counts/${countId}/record`, payload),
-  apply: (countId: number) => api.post<StockCountOut>(`/counts/${countId}/apply`),
+  /** Removes the location, or deactivates it when stock history, paperwork or
+   * staff scoping still points at it. */
+  delete: (locationId: number) =>
+    api.del<DeletionResult>(`/locations/${locationId}`),
 }
 
 /* -------------------------------------------------------------------------- */
@@ -421,10 +488,33 @@ export const suppliersApi = {
     api.post<SupplierOut>("/suppliers", payload),
   update: (supplierId: number, payload: SupplierUpdate) =>
     api.patch<SupplierOut>(`/suppliers/${supplierId}`, payload),
-  deactivate: (supplierId: number) => api.del(`/suppliers/${supplierId}`),
+  /** Removes the supplier, or deactivates it when purchase orders still
+   * reference it. */
+  delete: (supplierId: number) =>
+    api.del<DeletionResult>(`/suppliers/${supplierId}`),
 }
 
 export const purchaseOrdersApi = {
+  list: (
+    params: {
+      cursor?: string | null
+      limit?: number
+      supplier_id?: number | null
+      status?: string | null
+      q?: string | null
+    } = {},
+    signal?: AbortSignal
+  ) =>
+    api.get<CursorPage<PurchaseOrderOut>>("/purchase-orders", {
+      query: {
+        cursor: params.cursor ?? undefined,
+        limit: params.limit,
+        supplier_id: params.supplier_id ?? undefined,
+        status: params.status ?? undefined,
+        q: params.q ?? undefined,
+      },
+      signal,
+    }),
   get: (poId: number, signal?: AbortSignal) =>
     api.get<PurchaseOrderOut>(`/purchase-orders/${poId}`, { signal }),
   create: (payload: PurchaseOrderCreate) =>
@@ -438,6 +528,24 @@ export const purchaseOrdersApi = {
 }
 
 export const goodsReceiptsApi = {
+  list: (
+    params: {
+      cursor?: string | null
+      limit?: number
+      purchase_order_id?: number | null
+      location_id?: number | null
+    } = {},
+    signal?: AbortSignal
+  ) =>
+    api.get<CursorPage<GoodsReceiptOut>>("/goods-receipts", {
+      query: {
+        cursor: params.cursor ?? undefined,
+        limit: params.limit,
+        purchase_order_id: params.purchase_order_id ?? undefined,
+        location_id: params.location_id ?? undefined,
+      },
+      signal,
+    }),
   get: (receiptId: number, signal?: AbortSignal) =>
     api.get<GoodsReceiptOut>(`/goods-receipts/${receiptId}`, { signal }),
   create: (payload: GoodsReceiptCreate) =>
@@ -471,13 +579,51 @@ export const ordersApi = {
     api.post<PaymentRefundOut>(`/orders/${orderId}/refund`, payload),
 }
 
+/** Porter Express, the courier: send an order and follow its delivery. */
+export const shippingApi = {
+  preview: (orderId: number, signal?: AbortSignal) =>
+    api.get<PorterPreview>(`/orders/${orderId}/porter`, { signal }),
+  send: (orderId: number, payload: PorterSendIn) =>
+    api.post<PorterShipment>(`/orders/${orderId}/porter`, payload),
+  refresh: (orderId: number) =>
+    api.post<{ shipment: PorterShipment | null }>(`/orders/${orderId}/porter/refresh`),
+  /** A PDF link through Porter's API, or printable HTML through the website login. */
+  label: (orderId: number) => api.get<{ html?: string; url?: string }>(`/orders/${orderId}/porter/label`),
+  cancel: (orderId: number) =>
+    api.post<{ shipment: PorterShipment | null }>(`/orders/${orderId}/porter/cancel`),
+}
+
 /* -------------------------------------------------------------------------- */
 /* Customers                                                                   */
 /* -------------------------------------------------------------------------- */
 
+export const newsletterApi = {
+  list: (
+    params: { cursor?: string | null; limit?: number; subscribed?: boolean | null } = {},
+    signal?: AbortSignal
+  ) =>
+    api.get<CursorPage<SubscriberOut>>("/newsletter-subscribers", {
+      query: {
+        cursor: params.cursor ?? undefined,
+        limit: params.limit,
+        subscribed: params.subscribed ?? undefined,
+      },
+      signal,
+    }),
+  /** Opts the address out. The row stays, so an import cannot re-add it. */
+  unsubscribe: (subscriberId: number) =>
+    api.del<SubscriberOut>(`/newsletter-subscribers/${subscriberId}`),
+}
+
 export const customersApi = {
   list: (
-    params: { cursor?: string | null; limit?: number; is_active?: boolean | null } = {},
+    params: {
+      cursor?: string | null
+      limit?: number
+      is_active?: boolean | null
+      q?: string | null
+      segment?: CustomerSegment | null
+    } = {},
     signal?: AbortSignal
   ) =>
     api.get<CursorPage<CustomerOut>>("/customers", {
@@ -485,6 +631,8 @@ export const customersApi = {
         cursor: params.cursor ?? undefined,
         limit: params.limit,
         is_active: params.is_active ?? undefined,
+        q: params.q ?? undefined,
+        segment: params.segment ?? undefined,
       },
       signal,
     }),
@@ -498,6 +646,29 @@ export const customersApi = {
     api.post<CustomerAddressOut>(`/customers/${customerId}/addresses`, payload),
   updateAddress: (addressId: number, payload: CustomerAddressUpdate) =>
     api.patch<CustomerAddressOut>(`/customers/addresses/${addressId}`, payload),
+}
+
+/* -------------------------------------------------------------------------- */
+/* Contact messages                                                            */
+/* -------------------------------------------------------------------------- */
+
+export const contactMessagesApi = {
+  list: (
+    params: { cursor?: string | null; limit?: number; status?: string | null } = {},
+    signal?: AbortSignal
+  ) =>
+    api.get<CursorPage<ContactMessageOut>>("/contact-messages", {
+      query: {
+        cursor: params.cursor ?? undefined,
+        limit: params.limit,
+        status: params.status ?? undefined,
+      },
+      signal,
+    }),
+  get: (messageId: number, signal?: AbortSignal) =>
+    api.get<ContactMessageOut>(`/contact-messages/${messageId}`, { signal }),
+  updateStatus: (messageId: number, payload: ContactMessageUpdate) =>
+    api.patch<ContactMessageOut>(`/contact-messages/${messageId}`, payload),
 }
 
 /* -------------------------------------------------------------------------- */
@@ -528,6 +699,35 @@ export const auditApi = {
         date_from: params.date_from ?? undefined,
         date_to: params.date_to ?? undefined,
       },
+      signal,
+    }),
+}
+
+/* -------------------------------------------------------------------------- */
+/* Analytics                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export const analyticsApi = {
+  summary: (range: AnalyticsRange, signal?: AbortSignal) =>
+    api.get<SummaryOut>("/analytics/summary", { query: { range }, signal }),
+  ordersTimeseries: (range: AnalyticsRange, signal?: AbortSignal) =>
+    api.get<TimeseriesOut>("/analytics/orders-timeseries", {
+      query: { range },
+      signal,
+    }),
+  ordersByStatus: (range: AnalyticsRange, signal?: AbortSignal) =>
+    api.get<StatusBreakdownOut>("/analytics/orders-by-status", {
+      query: { range },
+      signal,
+    }),
+  topProducts: (range: AnalyticsRange, limit: number, signal?: AbortSignal) =>
+    api.get<TopProductOut[]>("/analytics/top-products", {
+      query: { range, limit },
+      signal,
+    }),
+  lowStock: (limit: number, signal?: AbortSignal) =>
+    api.get<LowStockItemOut[]>("/analytics/low-stock", {
+      query: { limit },
       signal,
     }),
 }
@@ -578,15 +778,14 @@ export const menusApi = {
     }),
   get: (menuId: number, signal?: AbortSignal) =>
     api.get<MenuOut>(`/menus/${menuId}`, { signal }),
-  create: (payload: MenuCreate) => api.post<MenuOut>("/menus", payload),
   update: (menuId: number, payload: MenuUpdate) =>
     api.patch<MenuOut>(`/menus/${menuId}`, payload),
-  deactivate: (menuId: number) => api.del(`/menus/${menuId}`),
   createItem: (menuId: number, payload: MenuItemCreate) =>
     api.post<MenuItemOut>(`/menus/${menuId}/items`, payload),
+  /** Removes the entry and anything nested under it. */
+  deleteItem: (itemId: number) => api.del(`/menus/items/${itemId}`),
   updateItem: (itemId: number, payload: MenuItemUpdate) =>
     api.patch<MenuItemOut>(`/menus/items/${itemId}`, payload),
-  deactivateItem: (itemId: number) => api.del(`/menus/items/${itemId}`),
 }
 
 /* -------------------------------------------------------------------------- */
@@ -608,8 +807,38 @@ export const pagesApi = {
     }),
   get: (pageId: number, signal?: AbortSignal) =>
     api.get<PageOut>(`/pages/${pageId}`, { signal }),
-  create: (payload: PageCreate) => api.post<PageOut>("/pages", payload),
   update: (pageId: number, payload: PageUpdate) =>
     api.patch<PageOut>(`/pages/${pageId}`, payload),
-  unpublish: (pageId: number) => api.del(`/pages/${pageId}`),
+  create: (payload: PageCreate) => api.post<PageOut>("/pages", payload),
+  /** Removes the page, or unpublishes it when a menu still links to it. */
+  delete: (pageId: number) => api.del<DeletionResult>(`/pages/${pageId}`),
+  /** Back to draft. Distinct from delete now that DELETE removes the page. */
+  unpublish: (pageId: number) =>
+    api.patch<PageOut>(`/pages/${pageId}`, { status: "draft" }),
+}
+
+/* -------------------------------------------------------------------------- */
+/* Coupons                                                                     */
+/* -------------------------------------------------------------------------- */
+
+export const couponsApi = {
+  list: (
+    params: { cursor?: string | null; limit?: number; is_active?: boolean | null } = {},
+    signal?: AbortSignal
+  ) =>
+    api.get<CursorPage<CouponOut>>("/coupons", {
+      query: {
+        cursor: params.cursor ?? undefined,
+        limit: params.limit,
+        is_active: params.is_active ?? undefined,
+      },
+      signal,
+    }),
+  get: (couponId: number, signal?: AbortSignal) =>
+    api.get<CouponOut>(`/coupons/${couponId}`, { signal }),
+  create: (payload: CouponCreate) => api.post<CouponOut>("/coupons", payload),
+  update: (couponId: number, payload: CouponUpdate) =>
+    api.patch<CouponOut>(`/coupons/${couponId}`, payload),
+  /** Removes the code, or deactivates it once an order has redeemed it. */
+  delete: (couponId: number) => api.del<DeletionResult>(`/coupons/${couponId}`),
 }

@@ -17,6 +17,7 @@ from typing import Iterable
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app import kuwait
 from app.middleware.error import NotFoundError
 from app.models.cms import PageTranslation
 from app.models.catalog import (
@@ -35,10 +36,69 @@ from app.models.catalog import (
     ProductTranslation,
     Region,
     StoreLocation,
+    Variant,
     VariantOptionValue,
 )
-from app.models.inventory import Location, StockLevel
-from app.services import cms_service
+from app.services import checkout_service, cms_service, inventory_service
+
+
+_PAYMENT_METHOD_TEXT = {
+    "online": {
+        "ar": ("الدفع أونلاين", "كي نت، فيزا، ماستركارد، Apple Pay"),
+        "en": ("Pay online", "KNET, Visa, Mastercard, Apple Pay"),
+    },
+}
+
+
+_SHIPPING_METHOD_TEXT = {
+    "standard": {
+        "ar": ("الشحن القياسي", "مجاني للطلبات فوق {free} دينار"),
+        "en": ("Standard delivery", "Free on orders over {free} KWD"),
+        "days": {"min": 2, "max": 4},
+    },
+    "express": {
+        "ar": ("الشحن السريع", "توصيل في اليوم التالي"),
+        "en": ("Express delivery", "Next-day delivery"),
+        "days": {"min": 1, "max": 1},
+    },
+    "pickup": {
+        "ar": ("الاستلام من الفرع", "جاهز خلال 3 ساعات"),
+        "en": ("Collect in store", "Ready within 3 hours"),
+        "days": None,
+    },
+}
+
+
+def shipping_methods(db: Session, locale: str) -> list[dict]:
+    """The delivery options, priced from the same Settings the checkout charges
+    by. The storefront used to show prices written into its own code, so a
+    change in the admin reached the bill but never the screen."""
+    free_from = checkout_service.free_shipping_threshold(db)
+    methods = []
+    for method_id, text in _SHIPPING_METHOD_TEXT.items():
+        name, description = text[locale]
+        methods.append(
+            {
+                "id": method_id,
+                "name": name,
+                "description": description.format(free=f"{free_from.normalize():f}"),
+                "price": f"{checkout_service.shipping_rate(db, method_id):.3f}",
+                "estimated_days": text["days"],
+                "carrier_name": None,
+            }
+        )
+    return methods
+
+
+def payment_methods(locale: str) -> list[dict]:
+    """What the checkout offers: only methods that can actually complete."""
+    methods = []
+    for code in checkout_service.enabled_payment_methods():
+        name, description = _PAYMENT_METHOD_TEXT[code][locale]
+        methods.append(
+            {"code": code, "name": name, "description": description, "surcharge": None, "is_available": True}
+        )
+    return methods
 
 
 def locale_from_header(value: str | None) -> str:
@@ -59,8 +119,21 @@ def _translation_row(rows: Iterable, locale: str):
     return next((row for row in rows if row.locale == locale), None) or next(iter(rows), None)
 
 
+def _has_slug(rows: Iterable, slug: str) -> bool:
+    """Does this record answer to that slug in ANY language?
+
+    Slugs are per-locale, so the Arabic page and the English page of one
+    category have different ones. Matching only the requested locale's slug
+    meant switching language on a category or product page - which keeps the
+    URL and swaps the locale prefix - landed on a 404, and so did every link
+    shared between an Arabic and an English speaker. The record is found by
+    either slug and then rendered in the language that was asked for.
+    """
+    return any(row.slug == slug for row in rows)
+
+
 def _money(value: Decimal | int | str) -> str:
-    return f"{Decimal(value):.2f}"
+    return f"{Decimal(value):.3f}"
 
 
 def _csv(value: str | None) -> set[str]:
@@ -79,6 +152,9 @@ class CatalogData:
     options: dict[int, Option]
     availability: dict[int, int]
     product_attributes: dict[int, list[tuple[ProductAttribute, Attribute]]]
+    # product_id -> track_inventory. False means the product is always
+    # purchasable and its quantity is never consulted.
+    tracked: dict[int, bool]
 
 
 def _load_catalog(db: Session) -> CatalogData:
@@ -154,21 +230,10 @@ def _load_catalog(db: Session) -> CatalogData:
         item.id: item for item in db.execute(select(Media).where(Media.id.in_(media_ids))).scalars()
     } if media_ids else {}
 
-    availability: dict[int, int] = {variant_id: 0 for variant_id in variant_ids}
-    if variant_ids:
-        stock_rows = db.execute(
-            select(StockLevel, Location)
-            .join(Location, Location.id == StockLevel.location_id)
-            .where(
-                StockLevel.variant_id.in_(variant_ids),
-                Location.is_active.is_(True),
-                Location.is_sellable_online.is_(True),
-            )
-        ).all()
-        for level, _location in stock_rows:
-            availability[level.variant_id] += max(
-                level.on_hand - level.reserved - level.safety_stock, 0
-            )
+    # One number per variant, from the same single location checkout decrements.
+    # Summing several locations here would let the page advertise more than
+    # checkout could actually take.
+    availability = inventory_service.stock_map(db, variant_ids)
 
     attribute_rows = db.execute(
         select(ProductAttribute, Attribute)
@@ -190,6 +255,7 @@ def _load_catalog(db: Session) -> CatalogData:
         options=options,
         availability=availability,
         product_attributes=product_attributes,
+        tracked={product.id: product.track_inventory for product in products},
     )
 
 
@@ -199,11 +265,18 @@ def _media_image(media: Media | None, base_url: str, alt: str | None = None) -> 
     widths = sorted(
         int(width) for width in (media.derivatives or {}).keys() if str(width).isdigit()
     )
+    renditions = media.derivatives or {}
+    # The WebP renditions are what the storefront actually loads; the stored
+    # original (often a 2 MB PNG) is only the fallback when there are none.
+    srcset = ", ".join(
+        f"{base_url}/uploads/{renditions[str(width)]} {width}w" for width in widths
+    ) or None
     if media.width_px and media.width_px not in widths:
         widths.append(media.width_px)
     return {
         "id": str(media.id),
         "url": f"{base_url}/uploads/{media.storage_key}",
+        "srcset": srcset,
         "alt": alt,
         "width": media.width_px or 800,
         "height": media.height_px or 1200,
@@ -221,20 +294,64 @@ def _sale_compare(product: Product, variant) -> Decimal | None:
     return compare if compare is not None and compare > _effective_price(product, variant) else None
 
 
-def _stock_state(quantity: int, threshold: int | None) -> str:
-    if quantity <= 0:
-        return "out_of_stock"
-    if threshold is not None and quantity <= threshold:
-        return "low_stock"
-    return "in_stock"
+def _is_on_offer(product: Product) -> bool:
+    return any(
+        _sale_compare(product, variant) is not None
+        for variant in product.variants
+        if variant.is_active
+    )
+
+
+# The merchandising collections the storefront can render as a full listing.
+# Membership is defined once here so a collection's rail on the home page and
+# its "view all" page can never disagree about what belongs in it — which they
+# did while every collection's href pointed at the category index.
+COLLECTION_CODES = ("best_sellers", "new_arrivals", "offers", "featured")
+
+
+def _in_collection(product: Product, code: str) -> bool:
+    if code == "best_sellers":
+        return product.is_best_seller
+    if code == "featured":
+        return product.is_featured
+    if code == "offers":
+        return _is_on_offer(product)
+    # new_arrivals is an ordering, not a membership test — every product is in
+    # it, newest first. Filtering by an age window instead would silently empty
+    # the home page rail as soon as the catalogue stopped being new.
+    return True
+
+
+def _stock_state(quantity: int, threshold: int | None, tracked: bool = True) -> str:
+    """Delegated so the storefront badge and the admin badge can never drift
+    apart on what counts as low."""
+    return inventory_service.stock_state(quantity, threshold, tracked)
+
+
+def _sellable_variants(product: Product, data: CatalogData) -> list:
+    """Active variants, minus the option-less placeholder Hard Rule 5 creates
+    with every product.
+
+    Once a product has real combinations that placeholder is unreachable: the
+    selector needs a value for every option, and this row has none. Left in, it
+    is picked as the cheapest/first variant and the customer lands on a product
+    with nothing selected and no way to add to the basket — which is what "the
+    sizes don't work" turned out to mean.
+    """
+    variants = [variant for variant in product.variants if variant.is_active]
+    with_options = [
+        variant for variant in variants if data.variant_values.get(variant.id)
+    ]
+    return with_options or variants
 
 
 def _card(product: Product, data: CatalogData, locale: str, base_url: str) -> dict:
-    variants = [variant for variant in product.variants if variant.is_active]
+    variants = _sellable_variants(product, data)
     variants.sort(key=lambda item: (_effective_price(product, item), item.position, item.id))
     chosen = variants[0] if variants else None
     price = _effective_price(product, chosen) if chosen else Decimal(product.base_price)
     compare = _sale_compare(product, chosen) if chosen else None
+    tracked = data.tracked.get(product.id, True)
     quantity = sum(data.availability.get(variant.id, 0) for variant in variants)
     thresholds = [variant.low_stock_threshold for variant in variants if variant.low_stock_threshold is not None]
     threshold = sum(thresholds) if thresholds else None
@@ -254,7 +371,10 @@ def _card(product: Product, data: CatalogData, locale: str, base_url: str) -> di
         for value_id in data.variant_values.get(variant.id, []):
             value = data.option_values.get(value_id)
             option = data.options.get(value.option_id) if value else None
-            if option and option.code.lower() in {"colour", "color"}:
+            # A value staff deactivated is gone as far as customers are
+            # concerned, even where a variant still carries it: the swatch
+            # would otherwise outlive the delete.
+            if option and value.is_active and option.code.lower() in {"colour", "color"}:
                 colour_values[value.id] = value
 
     badges: list[str] = []
@@ -264,7 +384,7 @@ def _card(product: Product, data: CatalogData, locale: str, base_url: str) -> di
         badges.append("best_seller")
     if compare is not None:
         badges.append("sale")
-    if quantity > 0 and threshold is not None and quantity <= threshold:
+    if tracked and quantity > 0 and threshold is not None and quantity <= threshold:
         badges.append("limited")
 
     return {
@@ -280,7 +400,7 @@ def _card(product: Product, data: CatalogData, locale: str, base_url: str) -> di
         "hover_image": images[1] if len(images) > 1 else None,
         "price": _money(price),
         "compare_at_price": _money(compare) if compare is not None else None,
-        "stock_state": _stock_state(quantity, threshold),
+        "stock_state": _stock_state(quantity, threshold, tracked),
         "colour_swatches": [
             {
                 "option_value_id": str(value.id),
@@ -336,6 +456,9 @@ def _category_payloads(db: Session, locale: str, base_url: str) -> tuple[list[di
             "name": name,
             "image": _media_image(media.get(category.image_media_id), base_url, name),
             "product_count": len(product_sets[category.id]),
+            # The home row reads this; the header menu ignores it and shows
+            # the whole tree.
+            "show_on_home": category.show_on_home,
             "children": [],
         }
     roots: list[dict] = []
@@ -356,6 +479,13 @@ def category_by_slug(db: Session, slug: str, locale: str, base_url: str) -> dict
     _roots, payloads = _category_payloads(db, locale, base_url)
     category = next((item for item in payloads.values() if item["slug"] == slug), None)
     if category is None:
+        # Not this locale's slug — try the other language's before giving up.
+        row = next(
+            (item for item in _category_rows(db) if _has_slug(item.translations, slug)),
+            None,
+        )
+        category = payloads.get(row.id) if row else None
+    if category is None:
         raise NotFoundError("Category not found")
     return category
 
@@ -364,11 +494,7 @@ def category_path(db: Session, slug: str, locale: str, base_url: str) -> list[di
     categories = _category_rows(db)
     by_id = {category.id: category for category in categories}
     target = next(
-        (
-            category
-            for category in categories
-            if (_translation_row(category.translations, locale) and _translation_row(category.translations, locale).slug == slug)
-        ),
+        (category for category in categories if _has_slug(category.translations, slug)),
         None,
     )
     if target is None:
@@ -431,23 +557,36 @@ def product_list(
     colour: str | None = None,
     size: str | None = None,
     season: str | None = None,
+    options: dict[str, str] | None = None,
     min_price: Decimal | None = None,
     max_price: Decimal | None = None,
     sort: str | None = None,
+    collection: str | None = None,
+    brand: str | None = None,
     cursor: str | None = None,
     limit: int = 24,
 ) -> dict:
     data = _load_catalog(db)
     products = list(data.products)
 
+    if collection:
+        if collection not in COLLECTION_CODES:
+            raise NotFoundError("Collection not found")
+        products = [product for product in products if _in_collection(product, collection)]
+
+    if brand:
+        target = next(
+            (row for row in data.brands.values() if _has_slug(row.translations, brand)),
+            None,
+        )
+        products = [] if target is None else [
+            product for product in products if product.brand_id == target.id
+        ]
+
     if category:
         categories = _category_rows(db)
         target = next(
-            (
-                item
-                for item in categories
-                if (_translation_row(item.translations, locale) and _translation_row(item.translations, locale).slug == category)
-            ),
+            (item for item in categories if _has_slug(item.translations, category)),
             None,
         )
         products = [] if target is None else [
@@ -466,19 +605,26 @@ def product_list(
         ]
 
     scoped = list(products)
+    # Colour and size are named parameters for the URLs that already exist;
+    # every other option arrives in `options` keyed by its own code, so adding
+    # a third option in the admin gives the storefront a working filter with
+    # no code change here.
     requested_options = {
         "colour": _csv(colour),
         "size": _csv(size),
     }
+    for code, raw in (options or {}).items():
+        requested_options.setdefault(code, set()).update(_csv(raw))
     for code, requested in requested_options.items():
         if not requested:
             continue
+        wanted = {"colour", "color"} if code == "colour" else {code}
         products = [
             product
             for product in products
             if any(
                 data.options.get(value.option_id)
-                and data.options[value.option_id].code.lower() in ({"colour", "color"} if code == "colour" else {code})
+                and data.options[value.option_id].code.lower() in wanted
                 and value.code in requested
                 for variant in product.variants
                 if variant.is_active
@@ -525,8 +671,7 @@ def product_list(
     next_cursor = _cursor_encode(page[-1][0].id) if len(cards) > limit and page else None
 
     scoped_cards = [_card(product, data, locale, base_url) for product in scoped]
-    colour_counts: dict[int, int] = {}
-    size_counts: dict[int, int] = {}
+    option_counts: dict[int, dict[int, int]] = {}
     season_counts: dict[str, dict[str, str | int]] = {}
     for product in scoped:
         seen: set[int] = set()
@@ -537,12 +682,10 @@ def product_list(
                 seen.add(value_id)
                 value = data.option_values.get(value_id)
                 option = data.options.get(value.option_id) if value else None
-                if not value or not option:
+                if not value or not option or not value.is_active:
                     continue
-                if option.code.lower() in {"colour", "color"}:
-                    colour_counts[value_id] = colour_counts.get(value_id, 0) + 1
-                if option.code.lower() == "size":
-                    size_counts[value_id] = size_counts.get(value_id, 0) + 1
+                counts = option_counts.setdefault(option.id, {})
+                counts[value_id] = counts.get(value_id, 0) + 1
         for value, attribute in data.product_attributes.get(product.id, []):
             if attribute.code.casefold() != "season":
                 continue
@@ -555,12 +698,14 @@ def product_list(
                 "count": int(season_counts.get(key, {}).get("count", 0)) + 1,
             }
 
-    def option_facet(code: str, counts: dict[int, int], facet_type: str) -> dict:
-        label = {"colour": {"ar": "اللون", "en": "Colour"}, "size": {"ar": "المقاس", "en": "Size"}}[code][locale]
+    def option_facet(option: Option, counts: dict[int, int]) -> dict:
+        is_colour = option.code.lower() in {"colour", "color"}
         return {
-            "code": code,
-            "label": label,
-            "type": facet_type,
+            # Colour keeps the "colour" key whichever way it is spelled, so an
+            # existing /c/thobes?colour=navy link keeps working.
+            "code": "colour" if is_colour else option.code,
+            "label": _translated(option.translations, locale, "label", option.code),
+            "type": "swatch" if is_colour or option.input_type == "swatch" else "checkbox",
             "values": [
                 {
                     "value": data.option_values[value_id].code,
@@ -575,8 +720,16 @@ def product_list(
 
     prices = [Decimal(card["price"]) for card in scoped_cards]
     facets = [
-        option_facet("colour", colour_counts, "swatch"),
-        option_facet("size", size_counts, "checkbox"),
+        option_facet(data.options[option_id], counts)
+        for option_id, counts in sorted(
+            option_counts.items(),
+            key=lambda item: (data.options[item[0]].sort_order, item[0]),
+        )
+        if data.options.get(option_id) is not None
+        and data.options[option_id].is_filterable
+        and counts
+    ]
+    facets += [
         {
             "code": "season",
             "label": "الموسم" if locale == "ar" else "Season",
@@ -604,8 +757,7 @@ def product_list(
         "facets": facets,
         "total_count": total_count,
         "applied": {
-            "colour": sorted(requested_options["colour"]),
-            "size": sorted(requested_options["size"]),
+            **{code: sorted(values) for code, values in requested_options.items()},
             "season": sorted(requested_seasons),
         },
     }
@@ -614,18 +766,14 @@ def product_list(
 def product_detail(db: Session, slug: str, locale: str, base_url: str) -> dict:
     data = _load_catalog(db)
     product = next(
-        (
-            item
-            for item in data.products
-            if (_translation_row(item.translations, locale) and _translation_row(item.translations, locale).slug == slug)
-        ),
+        (item for item in data.products if _has_slug(item.translations, slug)),
         None,
     )
     if product is None:
         raise NotFoundError("Product not found")
     card = _card(product, data, locale, base_url)
     translation = _translation_row(product.translations, locale)
-    variants = sorted((item for item in product.variants if item.is_active), key=lambda item: (item.position, item.id))
+    variants = sorted(_sellable_variants(product, data), key=lambda item: (item.position, item.id))
 
     used_option_ids = {
         data.option_values[value_id].option_id
@@ -646,18 +794,22 @@ def product_detail(db: Session, slug: str, locale: str, base_url: str) -> dict:
             "id": str(option.id),
             "code": option.code,
             "name": _translated(option.translations, locale, "label", option.code),
-            "input_type": option.input_type if option.input_type in {"swatch", "button", "dropdown"} else "button",
+            "input_type": "swatch" if option.input_type == "swatch" else "button",
             "values": [
                 {
                     "id": str(value.id),
                     "name": _translated(value.translations, locale, "label", value.code),
                     "hex": value.hex_color.strip() if value.hex_color else None,
                     "image": _media_image(data.media.get(value.swatch_media_id), base_url),
+                    "length_cm": value.length_cm,
+                    "width_cm": value.width_cm,
+                    "tag": value.tag,
                 }
                 for value in sorted((data.option_values[value_id] for value_id in value_ids), key=lambda item: (item.sort_order, item.id))
             ],
         })
 
+    tracked = data.tracked.get(product.id, True)
     variant_payloads = []
     for variant in variants:
         quantity = data.availability.get(variant.id, 0)
@@ -673,8 +825,13 @@ def product_detail(db: Session, slug: str, locale: str, base_url: str) -> dict:
             "sku": variant.sku,
             "price": _money(effective),
             "compare_at_price": _money(compare) if compare is not None else None,
-            "stock_state": _stock_state(quantity, variant.low_stock_threshold),
-            "available_quantity": quantity if variant.low_stock_threshold is not None and quantity <= variant.low_stock_threshold else None,
+            "stock_state": _stock_state(quantity, variant.low_stock_threshold, tracked),
+            # Always the real number when the product is tracked, so the
+            # quantity stepper has a ceiling to clamp to. It used to be sent
+            # only below the low-stock threshold, which left the stepper
+            # uncapped for exactly the variants that could still be oversold.
+            # Null means genuinely uncapped — made-to-order and digital.
+            "available_quantity": quantity if tracked else None,
             "option_values": coordinates,
         })
 
@@ -756,6 +913,31 @@ def product_detail(db: Session, slug: str, locale: str, base_url: str) -> dict:
     }
 
 
+def variant_stock(db: Session, variant_ids: list[int]) -> list[dict]:
+    """Live quantities for a set of variants, for the cart to clamp against
+    just before submit. The product page's number can be minutes old by the
+    time someone reaches checkout, and this is cheap enough to ask again."""
+    quantities = inventory_service.stock_map(db, variant_ids)
+    rows = db.execute(
+        select(Variant.id, Variant.low_stock_threshold, Product.track_inventory)
+        .join(Product, Product.id == Variant.product_id)
+        .where(Variant.id.in_(variant_ids))
+    ).all()
+    by_variant = {variant_id: (threshold, tracked) for variant_id, threshold, tracked in rows}
+
+    result = []
+    for variant_id in variant_ids:
+        threshold, tracked = by_variant.get(variant_id, (None, True))
+        quantity = quantities.get(variant_id, 0)
+        result.append({
+            "variant_id": variant_id,
+            "quantity": quantity,
+            "stock_state": inventory_service.stock_state(quantity, threshold, tracked),
+            "max_quantity": quantity if tracked else None,
+        })
+    return result
+
+
 def product_slugs(db: Session, locale: str) -> list[str]:
     return list(
         db.execute(
@@ -770,7 +952,7 @@ def product_slugs(db: Session, locale: str) -> list[str]:
 def related_products(db: Session, slug: str, locale: str, base_url: str, limit: int = 8) -> list[dict]:
     data = _load_catalog(db)
     product = next(
-        (item for item in data.products if any(row.locale == locale and row.slug == slug for row in item.translations)),
+        (item for item in data.products if _has_slug(item.translations, slug)),
         None,
     )
     if product is None:
@@ -787,11 +969,11 @@ def related_products(db: Session, slug: str, locale: str, base_url: str, limit: 
 _COLLECTIONS = {
     "best_sellers": {
         "ar": ("الأكثر مبيعًا", "ما يختاره عملاؤنا أكثر من غيره"),
-        "en": ("Best Sellers", "What our customers reach for most"),
+        "en": ("Best sellers", "What our customers reach for most"),
     },
     "new_arrivals": {
         "ar": ("وصل حديثًا", "أحدث القطع في المتجر"),
-        "en": ("New Arrivals", "The newest pieces in store"),
+        "en": ("New arrivals", "The newest pieces in store"),
     },
     "offers": {
         "ar": ("العروض", "أسعار مميزة لفترة محدودة"),
@@ -801,27 +983,109 @@ _COLLECTIONS = {
 
 
 def collection(db: Session, code: str, locale: str, base_url: str) -> dict:
-    data = _load_catalog(db)
-    products = list(data.products)
-    if code == "best_sellers":
-        products = [item for item in products if item.is_best_seller]
-    elif code == "offers":
-        products = [item for item in products if "sale" in _card(item, data, locale, base_url)["badges"]]
-    elif code == "new_arrivals":
-        products.sort(key=lambda item: (item.published_at or item.created_at, item.id), reverse=True)
-    elif code == "featured":
-        products = [item for item in products if item.is_featured]
-    else:
+    if code not in COLLECTION_CODES:
         raise NotFoundError("Collection not found")
-    products = products[:8]
+
+    data = _load_catalog(db)
+    products = [item for item in data.products if _in_collection(item, code)]
+    # Newest first for every collection, so the rail leads with the freshest
+    # stock rather than whatever order the catalogue happened to load in.
+    products.sort(key=lambda item: (item.published_at or item.created_at, item.id), reverse=True)
+    total = len(products)
+
     title, subtitle = _COLLECTIONS.get(code, {}).get(locale, (code.replace("_", " ").title(), None))
     return {
         "id": code,
         "code": code,
         "title": title,
         "subtitle": subtitle,
-        "href": "/c",
-        "products": [_card(item, data, locale, base_url) for item in products],
+        # Its own listing page. This used to be "/c" for every collection,
+        # which sent "view all best sellers" to the category index.
+        "href": f"/collections/{code}",
+        "total_count": total,
+        "products": [_card(item, data, locale, base_url) for item in products[:8]],
+    }
+
+
+def _brand_card(row, translation, product_count: int, logo: dict | None = None) -> dict:
+    return {
+        "id": str(row.id),
+        "slug": translation.slug,
+        "name": translation.name,
+        "description": translation.description,
+        "product_count": product_count,
+        # None until staff upload one; the storefront falls back to the initial.
+        "logo": logo,
+        "href": f"/brands/{translation.slug}",
+    }
+
+
+def _brand_logos(db: Session, brands, base_url: str) -> dict[int, dict]:
+    """One query for the logos of the brands about to be rendered."""
+    ids = [brand.logo_media_id for brand in brands if brand.logo_media_id]
+    if not ids:
+        return {}
+    rows = db.execute(select(Media).where(Media.id.in_(set(ids)))).scalars()
+    by_id = {row.id: row for row in rows}
+    images = {}
+    for brand in brands:
+        media = by_id.get(brand.logo_media_id) if brand.logo_media_id else None
+        image = _media_image(media, base_url)
+        if image is not None:
+            images[brand.id] = image
+    return images
+
+
+def brand_list(db: Session, locale: str, base_url: str) -> dict:
+    """Every brand that has something to show.
+
+    A brand with no live products is skipped rather than rendered as an empty
+    tile — the storefront would send shoppers to a listing with nothing in it.
+    Inactive brands are excluded for the same reason the admin hides them.
+    """
+    data = _load_catalog(db)
+    counts: dict[int, int] = {}
+    for product in data.products:
+        if product.brand_id is not None:
+            counts[product.brand_id] = counts.get(product.brand_id, 0) + 1
+
+    logos = _brand_logos(db, list(data.brands.values()), base_url)
+    items = []
+    for row in data.brands.values():
+        if not row.is_active:
+            continue
+        translation = _translation_row(row.translations, locale)
+        count = counts.get(row.id, 0)
+        if translation is None or count == 0:
+            continue
+        items.append(_brand_card(row, translation, count, logos.get(row.id)))
+    items.sort(key=lambda entry: (-entry["product_count"], entry["name"]))
+    return {"items": items}
+
+
+def brand_detail(db: Session, slug: str, locale: str, base_url: str) -> dict:
+    data = _load_catalog(db)
+    match = None
+    for row in data.brands.values():
+        translation = _translation_row(row.translations, locale)
+        if translation is not None and row.is_active and _has_slug(row.translations, slug):
+            match = (row, translation)
+            break
+    if match is None:
+        raise NotFoundError("Brand not found")
+
+    row, translation = match
+    products = [product for product in data.products if product.brand_id == row.id]
+    products.sort(key=lambda item: (item.published_at or item.created_at, item.id), reverse=True)
+    return {
+        **_brand_card(
+            row,
+            translation,
+            len(products),
+            _brand_logos(db, [row], base_url).get(row.id),
+        ),
+        "total_count": len(products),
+        "products": [_card(item, data, locale, base_url) for item in products[:24]],
     }
 
 
@@ -849,13 +1113,20 @@ def stores(db: Session, locale: str) -> list[dict]:
 
 
 def regions(db: Session, locale: str) -> list[dict]:
-    rows = db.execute(
-        select(Region).where(Region.is_active.is_(True)).order_by(Region.code)
-    ).scalars()
-    return [
-        {"id": str(row.id), "name": row.name_en if locale == "en" else row.name_ar}
-        for row in rows
-    ]
+    """Kuwait's six governorates, keyed by slug.
+
+    Served from the reference list rather than the regions table because the
+    table's numeric ids never matched the area list's slugs, which left the
+    city dropdown permanently empty and checkout impossible to complete. One
+    vocabulary for both dropdowns is the fix.
+    """
+    return kuwait.governorates(locale)
+
+
+def cities(db: Session, locale: str, region_id: str | None = None) -> list[dict]:
+    """Areas within a governorate. `region_id` is the governorate slug that
+    regions() returns."""
+    return kuwait.areas(locale, region_id)
 
 
 # --------------------------------------------------------------------------- #
@@ -960,6 +1231,9 @@ def page(db: Session, slug: str, locale: str) -> dict:
     return {
         "slug": text.slug if text else slug,
         "title": text.title if text else "",
+        # The storefront renders extra blocks per template — "contact" adds
+        # the contact form under the CMS body.
+        "template": row.template,
         "body_html": (text.body if text else None) or "",
         "updated_at": row.updated_at.isoformat(),
         "seo": {

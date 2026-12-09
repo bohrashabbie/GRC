@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { ProductGallery } from "./product-gallery";
 import { VariantSelector, findVariant, type Selection } from "./variant-selector";
 import { ProductAccordion } from "./product-accordion";
+import { SizeChartDialog } from "./size-chart-dialog";
 import { useCart } from "@/components/cart/cart-provider";
 import { Price } from "@/components/product/price";
 import { WishlistButton } from "@/components/product/wishlist-button";
@@ -20,7 +21,13 @@ import type { ProductDetail } from "@/types/shop";
  * Owns the option selection, because both the gallery (which filters by
  * colour) and the buy panel depend on it.
  */
-export function ProductDetailView({ product }: { product: ProductDetail }) {
+export function ProductDetailView({
+  product,
+  freeShippingFrom,
+}: {
+  product: ProductDetail;
+  freeShippingFrom: string;
+}) {
   const t = useTranslations("pdp");
   const tProduct = useTranslations("product");
   const locale = useLocale() as Locale;
@@ -28,10 +35,16 @@ export function ProductDetailView({ product }: { product: ProductDetail }) {
   const [isPending, startTransition] = useTransition();
 
   // Default to the first combination that actually exists and is in stock,
-  // falling back to the first that merely exists.
+  // falling back to the first that merely exists. Only variants that carry a
+  // value for every option can seed a selection — one missing an axis leaves
+  // that axis unset, and then no variant matches and nothing can be added.
   const initialSelection = useMemo<Selection>(() => {
-    const inStock = product.variants.find((v) => v.stock_state !== "out_of_stock");
-    const seed = inStock ?? product.variants[0];
+    const complete = product.variants.filter((v) =>
+      product.options.every((option) => v.option_values[option.id]),
+    );
+    const candidates = complete.length ? complete : product.variants;
+    const inStock = candidates.find((v) => v.stock_state !== "out_of_stock");
+    const seed = inStock ?? candidates[0];
     if (!seed) return {};
 
     return Object.fromEntries(
@@ -91,7 +104,16 @@ export function ProductDetailView({ product }: { product: ProductDetail }) {
       />
 
       <div className="lg:sticky lg:top-32 lg:self-start">
-        {product.brand && <p className="eyebrow">{product.brand.name}</p>}
+        {product.brand && (
+          <p className="eyebrow">
+            <Link
+              href={`/brands/${product.brand.slug}`}
+              className="transition-colors hover:text-gold-600"
+            >
+              {product.brand.name}
+            </Link>
+          </p>
+        )}
 
         <h1 className="mt-2 font-display text-h1 text-ink-900">{product.name}</h1>
 
@@ -106,7 +128,6 @@ export function ProductDetailView({ product }: { product: ProductDetail }) {
 
         <div className="mt-5 flex items-baseline gap-3">
           <Price price={price} compareAtPrice={compareAt} size="lg" />
-          <span className="text-2xs text-ink-400">{t("vatIncluded")}</span>
         </div>
 
         <div className="mt-8">
@@ -119,12 +140,7 @@ export function ProductDetailView({ product }: { product: ProductDetail }) {
         </div>
 
         <div className="mt-6">
-          <Link
-            href="/pages/size-guide"
-            className="text-xs text-gold-700 underline underline-offset-4"
-          >
-            {t("sizeGuide")}
-          </Link>
+          <SizeChartDialog />
         </div>
 
         {variant?.stock_state === "low_stock" && variant.available_quantity !== null && (
@@ -154,10 +170,10 @@ export function ProductDetailView({ product }: { product: ProductDetail }) {
           <Button size="lg" className="flex-1" onClick={onAdd} disabled={!canAdd || isPending}>
             {isPending ? t("adding") : t("addToCart")}
           </Button>
-          <WishlistButton className="size-13 border border-hairline-strong" />
+          <WishlistButton productId={product.id} className="size-13 border border-hairline-strong" />
         </div>
 
-        <ProductAccordion product={product} locale={locale} />
+        <ProductAccordion product={product} locale={locale} freeShippingFrom={freeShippingFrom} />
       </div>
     </div>
   );

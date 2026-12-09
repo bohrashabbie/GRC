@@ -4,7 +4,7 @@ from sqlalchemy import BigInteger, CHAR, ForeignKey, Index, Integer, Numeric, TI
 from sqlalchemy.dialects.postgresql import CITEXT, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import Base, TimestampMixin
+from app.models.base import Base, CreatedAtMixin, TimestampMixin
 
 
 class Order(Base, TimestampMixin):
@@ -18,17 +18,23 @@ class Order(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(nullable=False, default="pending")
     payment_status: Mapped[str] = mapped_column(nullable=False, default="unpaid")
     fulfilment_status: Mapped[str] = mapped_column(nullable=False, default="unfulfilled")
-    currency: Mapped[str] = mapped_column(CHAR(3), nullable=False, default="SAR")
-    subtotal: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, default=0)
-    discount_total: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, default=0)
-    shipping_total: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, default=0)
-    tax_total: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, default=0)
-    grand_total: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, default=0)
+    currency: Mapped[str] = mapped_column(CHAR(3), nullable=False, default="KWD")
+    subtotal: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False, default=0)
+    discount_total: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False, default=0)
+    shipping_total: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False, default=0)
+    tax_total: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False, default=0)
+    grand_total: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False, default=0)
     coupon_code_snapshot: Mapped[str | None] = mapped_column(nullable=True)
     locale: Mapped[str] = mapped_column(nullable=False, default="ar")
+    shipping_method_code: Mapped[str | None] = mapped_column(nullable=True)
     placed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
     cancelled_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     cancel_reason: Mapped[str | None] = mapped_column(nullable=True)
+    # Set the first time this order's stock is put back (cancellation or full
+    # refund) and never cleared. The idempotency guard: a restock only runs
+    # while this is NULL, and stamping it happens in the same transaction as
+    # the movement rows, so no order can ever restock twice.
+    stock_restored_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order", cascade="all, delete-orphan")
 
@@ -52,12 +58,12 @@ class OrderItem(Base, TimestampMixin):
     sku_snapshot: Mapped[str] = mapped_column(nullable=False)
     name_snapshot: Mapped[str] = mapped_column(nullable=False)
     options_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
-    unit_price_snapshot: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    unit_price_snapshot: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False)
     tax_rate_snapshot: Mapped[float] = mapped_column(Numeric(5, 4), nullable=False)
     qty: Mapped[int] = mapped_column(Integer, nullable=False)
     qty_fulfilled: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     qty_returned: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    line_total: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    line_total: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False)
 
     order: Mapped["Order"] = relationship(back_populates="items")
 
@@ -122,8 +128,8 @@ class Payment(Base, TimestampMixin):
     provider: Mapped[str] = mapped_column(nullable=False)
     provider_payment_id: Mapped[str | None] = mapped_column(nullable=True)
     method: Mapped[str | None] = mapped_column(nullable=True)
-    amount: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
-    currency: Mapped[str] = mapped_column(CHAR(3), nullable=False, default="SAR")
+    amount: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False)
+    currency: Mapped[str] = mapped_column(CHAR(3), nullable=False, default="KWD")
     status: Mapped[str] = mapped_column(nullable=False, default="initiated")
     idempotency_key: Mapped[str] = mapped_column(nullable=False, unique=True)
     authorised_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
@@ -148,7 +154,7 @@ class PaymentRefund(Base, TimestampMixin):
         ForeignKey("returns.id", use_alter=True, name="fk_payment_refunds_return_id"),
         nullable=True,
     )
-    amount: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    amount: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False)
     reason: Mapped[str | None] = mapped_column(nullable=True)
     provider_refund_id: Mapped[str | None] = mapped_column(nullable=True, unique=True)
     status: Mapped[str] = mapped_column(nullable=False, default="pending")
@@ -171,7 +177,7 @@ class Shipment(Base, TimestampMixin):
     tracking_number: Mapped[str | None] = mapped_column(nullable=True)
     status: Mapped[str] = mapped_column(nullable=False, default="pending")
     label_storage_key: Mapped[str | None] = mapped_column(nullable=True)
-    cost: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    cost: Mapped[float | None] = mapped_column(Numeric(12, 3), nullable=True)
     shipped_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     delivered_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
@@ -235,3 +241,51 @@ class ReturnItem(Base, TimestampMixin):
     return_: Mapped["Return"] = relationship(back_populates="items")
 
     __table_args__ = (Index("ix_return_items_return_id", "return_id"),)
+
+
+class Coupon(Base, TimestampMixin):
+    """A discount code staff create and shoppers type at checkout.
+
+    `value` means percent when discount_type is 'percent' (0-100) and a KWD
+    amount when 'fixed'. times_redeemed is a counter kept in step with
+    coupon_redemptions, incremented under a row lock so two simultaneous
+    checkouts cannot both take the last use of a capped code.
+    """
+
+    __tablename__ = "coupons"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    # CITEXT so "SUMMER10" and "summer10" are the same code — shoppers type it
+    # by hand and will not match the casing staff chose.
+    code: Mapped[str] = mapped_column(CITEXT, nullable=False, unique=True)
+    discount_type: Mapped[str] = mapped_column(nullable=False, default="percent")
+    value: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False)
+    # Cart subtotal the code needs before it applies at all.
+    min_subtotal: Mapped[float | None] = mapped_column(Numeric(12, 3), nullable=True)
+    starts_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    ends_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    # NULL means unlimited.
+    max_redemptions: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    times_redeemed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_active: Mapped[bool] = mapped_column(nullable=False, default=True)
+
+    __table_args__ = (Index("ix_coupons_is_active", "is_active"),)
+
+
+class CouponRedemption(Base, CreatedAtMixin):
+    """One use of a code on one order. Append-only: the ledger behind
+    times_redeemed, and what proves an order's discount was legitimate."""
+
+    __tablename__ = "coupon_redemptions"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    coupon_id: Mapped[int] = mapped_column(ForeignKey("coupons.id"), nullable=False)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), nullable=False)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), nullable=True)
+    # What the discount was actually worth, in KWD, at redemption time.
+    amount: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False)
+
+    __table_args__ = (
+        Index("ix_coupon_redemptions_coupon_id", "coupon_id"),
+        UniqueConstraint("coupon_id", "order_id", name="uq_coupon_redemptions_coupon_order"),
+    )

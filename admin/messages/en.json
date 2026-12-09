@@ -1,7 +1,8 @@
 {
   "app": {
-    "name": "GRC Admin",
-    "shortName": "GRC"
+    "name": "GR8 Admin",
+    "shortName": "GR8",
+    "designedBy": "Powered by"
   },
   "common": {
     "save": "Save",
@@ -29,6 +30,7 @@
     "all": "All",
     "active": "Active",
     "inactive": "Inactive",
+    "total": "Total",
     "status": "Status",
     "optional": "optional",
     "required": "required",
@@ -36,7 +38,29 @@
     "add": "Add",
     "remove": "Remove",
     "view": "View",
-    "unknownError": "Something went wrong. Please try again."
+    "unknownError": "Something went wrong. Please try again.",
+    "delete": "Delete"
+  },
+  "deletion": {
+    "deleted": "{name} deleted",
+    "deactivatedInstead": "{name} is still used by {reasons}, so it was deactivated instead of deleted.",
+    "reasonSeparator": ", ",
+    "confirmTitle": "Delete {name}?",
+    "confirmDescription": "This removes it permanently. If anything still uses it, it will be deactivated instead so existing records stay intact.",
+    "blockers": {
+      "products": "{count, plural, one {# product} other {# products}}",
+      "sub_categories": "{count, plural, one {# sub-category} other {# sub-categories}}",
+      "purchase_orders": "{count, plural, one {# purchase order} other {# purchase orders}}",
+      "variants": "{count, plural, one {# variant} other {# variants}}",
+      "product_images": "{count, plural, one {# product image} other {# product images}}",
+      "stock_on_hand": "{count, plural, one {# variant with stock} other {# variants with stock}}",
+      "stock_movements": "{count, plural, one {# stock movement} other {# stock movements}}",
+      "goods_receipts": "{count, plural, one {# goods receipt} other {# goods receipts}}",
+      "shipments": "{count, plural, one {# shipment} other {# shipments}}",
+      "returns": "{count, plural, one {# return} other {# returns}}",
+      "staff_assignments": "{count, plural, one {# staff assignment} other {# staff assignments}}",
+      "store_listings": "{count, plural, one {# store listing} other {# store listings}}"
+    }
   },
   "states": {
     "errorTitle": "Couldn't load this",
@@ -50,7 +74,6 @@
   "nav": {
     "sectionOverview": "Overview",
     "sectionCatalog": "Catalog",
-    "sectionInventory": "Inventory",
     "sectionPurchasing": "Purchasing",
     "sectionSales": "Sales",
     "sectionIdentity": "Identity",
@@ -60,13 +83,16 @@
     "brands": "Brands",
     "categories": "Categories",
     "options": "Options",
-    "stock": "Stock",
+    "productTypes": "Product types",
+    "categoryTypes": "Category types",
+    "locationTypes": "Location types",
     "locations": "Locations",
-    "transfers": "Transfers",
-    "counts": "Stock counts",
     "suppliers": "Suppliers",
     "purchaseOrders": "Purchase orders",
+    "goodsReceipts": "Goods receipts",
+    "reports": "Order report",
     "orders": "Orders",
+    "subscribers": "Subscribers",
     "customers": "Customers",
     "users": "Staff users",
     "roles": "Roles & permissions",
@@ -78,11 +104,13 @@
     "sectionContent": "Content",
     "banners": "Banners",
     "menus": "Menus",
-    "pages": "Pages"
+    "pages": "Pages",
+    "contactMessages": "Contact messages",
+    "coupons": "Coupons"
   },
   "auth": {
     "loginTitle": "Sign in",
-    "loginSubtitle": "Admin panel access for GRC staff.",
+    "loginSubtitle": "Admin panel access for GR8 staff.",
     "email": "Email",
     "emailPlaceholder": "you@grc.sa",
     "password": "Password",
@@ -224,7 +252,8 @@
     "orders": "Orders",
     "customers": "Customers",
     "marketing": "Marketing",
-    "finance": "Finance"
+    "finance": "Finance",
+    "analytics": "Analytics"
   },
   "catalog": {
     "fields": {
@@ -249,6 +278,10 @@
     }
   },
   "brands": {
+    "fields": {
+      "logo": "Logo",
+      "logoHint": "Shown on the storefront's brand pages. PNG or SVG on a transparent background works best."
+    },
     "title": "Brands",
     "description": "Brands shown on products across the storefront.",
     "newBrand": "New brand",
@@ -262,7 +295,6 @@
     "empty": "No brands yet. Create the first one to start tagging products.",
     "columns": {
       "name": "Brand",
-      "code": "Code",
       "sortOrder": "Order",
       "status": "Status"
     }
@@ -283,6 +315,8 @@
       "parent": "Parent category",
       "noParent": "Top level (no parent)",
       "dimension": "Dimension",
+      "showOnHome": "Show on the shop's home page",
+      "showOnHomeHint": "One of the circles in the \"Shop by category\" row. The header menu is separate.",
       "showInMenu": "Show in navigation menu",
       "image": "Category image",
       "imageHint": "Shown on category tiles in the storefront."
@@ -293,6 +327,7 @@
     },
     "columns": {
       "name": "Category",
+      "onHome": "On home page",
       "code": "Code",
       "depth": "Depth",
       "status": "Status"
@@ -300,7 +335,82 @@
     "treeTitle": "Category tree",
     "listTitle": "All categories"
   },
+  "locationTypes": {
+    "title": "Location types",
+    "description": "What a place is — a warehouse, a shop floor, or a virtual location that only holds stock on paper.",
+    "newType": "New type",
+    "createTitle": "Create location type",
+    "editTitle": "Edit location type",
+    "formDescription": "The name staff pick from when creating a location. It is not shown to shoppers.",
+    "created": "Location type created.",
+    "updated": "Location type updated.",
+    "deleted": "Location type deleted.",
+    "deleteBlocked": "{count, plural, one {# location uses this type} other {# locations use this type}} — change them first, or switch this type off instead of deleting it.",
+    "empty": "No location types yet.",
+    "locationCount": "{count, plural, one {# location} other {# locations}}",
+    "columns": {
+      "type": "Type",
+      "locations": "In use",
+      "order": "Order"
+    },
+    "fields": {
+      "isActive": "Available when creating locations"
+    }
+  },
+  "categoryTypes": {
+    "title": "Category types",
+    "description": "The trees categories are filed under — departments, collections, occasions, and any other grouping the shop wants.",
+    "newType": "New type",
+    "createTitle": "Create category type",
+    "editTitle": "Edit category type",
+    "formDescription": "The name of a tree staff file categories under. It is not shown to shoppers.",
+    "created": "Category type created.",
+    "updated": "Category type updated.",
+    "deleted": "Category type deleted.",
+    "deleteBlocked": "{count, plural, one {# category is filed under this type} other {# categories are filed under this type}} — move them first, or switch this type off instead of deleting it.",
+    "empty": "No category types yet.",
+    "categoryCount": "{count, plural, one {# category} other {# categories}}",
+    "columns": {
+      "type": "Type",
+      "categories": "In use",
+      "order": "Order"
+    },
+    "fields": {
+      "isActive": "Available when creating categories"
+    }
+  },
+  "productTypes": {
+    "title": "Product types",
+    "description": "What kind of garment a product is — thobe, shemagh, and anything else the shop sells.",
+    "newType": "New type",
+    "createTitle": "Create product type",
+    "editTitle": "Edit product type",
+    "formDescription": "The name staff pick from when creating a product. It is not shown to shoppers.",
+    "created": "Product type created.",
+    "updated": "Product type updated.",
+    "deleted": "Product type deleted.",
+    "deleteBlocked": "{count, plural, one {# product uses this type} other {# products use this type}} — change them first, or switch this type off instead of deleting it.",
+    "empty": "No product types yet.",
+    "productCount": "{count, plural, one {# product} other {# products}}",
+    "columns": {
+      "type": "Type",
+      "products": "In use",
+      "order": "Order"
+    },
+    "fields": {
+      "isActive": "Available when creating products"
+    }
+  },
   "options": {
+    "inputTypes": {
+      "button": "Buttons (S / M / L)",
+      "swatch": "Colour circles"
+    },
+    "systemDescription": "The choices this option offers. Add and edit its values here.",
+    "newColor": "Add color",
+    "newValue": "New value",
+    "newSize": "Add size",
+    "deleted": "Option deleted.",
     "title": "Options",
     "description": "Variant-defining options such as size, colour, sleeve, and collar.",
     "newOption": "New option",
@@ -311,13 +421,14 @@
     "empty": "No options yet. Create one (e.g. Size) then add its values.",
     "detailTitle": "Option",
     "fields": {
-      "inputType": "Input type",
-      "isFilterable": "Filterable on the storefront"
+      "inputType": "Shown as",
+      "inputTypeHint": "Colour circles, or labelled buttons like S / M / L.",
+      "isFilterable": "Let shoppers filter by this in the shop"
     },
     "columns": {
       "label": "Option",
       "code": "Code",
-      "inputType": "Input type",
+      "inputType": "Shown as",
       "values": "Values"
     },
     "values": {
@@ -330,21 +441,34 @@
       "updated": "Value updated.",
       "empty": "No values yet for this option.",
       "hexColor": "Colour (hex)",
-      "hexHint": "Used for colour swatches, e.g. #1B3A2F.",
+      "hexHint": "Pick a colour with the box, or paste a hex such as #1B3A2F.",
+      "lengthCm": "Length (cm)",
+      "lengthIn": "Length (inches)",
+      "widthIn": "Width (inches)",
+      "equivalentCm": "= {cm} cm",
+      "widthCm": "Width (cm)",
+      "measurementsHint": "The garment measurements this size stands for, in inches. Stored in centimetres, which is what the storefront size guide shows. Leave empty if not applicable.",
       "columns": {
         "label": "Value",
         "code": "Code",
         "color": "Colour",
         "sortOrder": "Order"
-      }
+      },
+      "picker": "Pick a colour",
+      "tag": "Badge",
+      "tagHint": "Optional short label shown on the swatch, e.g. New."
     }
   },
   "products": {
+    "delete": "Delete",
+    "deleted": "Product deleted.",
+    "deleteTitle": "Delete this product?",
+    "deleteDescription": "{name} will be removed from the storefront and archived. Existing orders and history are kept.",
     "title": "Products",
     "description": "Everything sold in the store, with their variants.",
     "newProduct": "New product",
     "createTitle": "Create product",
-    "createDescription": "Set the basics and translations. Variants are added on the product's page after it's created.",
+    "createDescription": "Set the basics and translations. Variants are added on the product's page after it's created. A new product starts as a draft: it only appears in the shop once you set its status to Active.",
     "created": "Product created.",
     "updated": "Product updated.",
     "offer": "Offer",
@@ -362,20 +486,24 @@
       "brand": "Brand",
       "noBrand": "No brand",
       "productType": "Product type",
-      "basePrice": "Base price (SAR)",
+      "basePrice": "Base price (KWD)",
       "taxClass": "Tax class",
       "isFeatured": "Featured product",
       "isBestSeller": "Best seller",
       "categories": "Categories",
       "shortDescription": "Short description",
       "description": "Description",
-      "status": "Status"
+      "status": "Status",
+      "trackInventory": "Track inventory"
     },
     "hints": {
-      "basePrice": "VAT-inclusive price in SAR. Variants can override it.",
+      "basePrice": "VAT-inclusive price in KWD. Variants can override it.",
       "categories": "A product can sit in several categories across dimensions.",
       "isBestSeller": "Shows the best-seller badge and includes this product in the storefront's Best Sellers rail.",
-      "defaultVariant": "Every product has at least one variant — a default one is created automatically."
+      "defaultVariant": "Every product has at least one variant. Sizes and colours are added on the product's page once it exists.",
+      "trackInventory": "Off for made-to-order or digital items — always purchasable, and the per-variant quantities below are ignored.",
+      "shortDescription": "One or two lines shown in listings and search results.",
+      "moneyFormat": "Use up to three decimals, e.g. 12.500"
     },
     "columns": {
       "name": "Product",
@@ -384,7 +512,8 @@
       "status": "Status",
       "basePrice": "Base price",
       "offer": "Offer",
-      "created": "Created"
+      "created": "Created",
+      "stock": "Stock"
     },
     "filters": {
       "status": "Status",
@@ -403,16 +532,25 @@
       "uploading": "Uploading…",
       "uploaded": "Image uploaded and attached.",
       "empty": "No media uploaded for this product yet.",
-      "tagToColour": "Tag to colour value",
-      "noColour": "Not colour-specific",
+      "tagToColour": "Which colour is this photo of?",
+      "noColour": "Any colour — show it for all of them",
       "isPrimary": "Primary image",
       "attachFailed": "The file uploaded but couldn't be attached to this product.",
-      "noListEndpoint": "The API has no endpoint that lists a product's existing media, so only files uploaded in this session are shown here."
+      "noListEndpoint": "The API has no endpoint that lists a product's existing media, so only files uploaded in this session are shown here.",
+      "deleted": "Image removed",
+      "deleteTitle": "Remove this image?",
+      "deleteDescription": "It will be taken off this product. The uploaded file itself is kept.",
+      "makePrimary": "Make main",
+      "primarySet": "Main image updated",
+      "moveEarlier": "Move earlier",
+      "moveLater": "Move later"
     },
     "variants": {
       "title": "Variants",
-      "description": "Every sellable combination, with its own SKU, price, and stock.",
+      "description": "Every sellable combination, with its own price and stock.",
       "matrixTitle": "Add variant combinations",
+      "optionHasNoValues": "This option has no values yet, so there is nothing to combine.",
+      "addOptionValues": "Add its values",
       "matrixDescription": "Tick the combinations that actually exist — combinations are created explicitly, never as a full cartesian product.",
       "generate": "Create selected variants",
       "generating": "Creating…",
@@ -423,19 +561,44 @@
       "empty": "No variants yet.",
       "editPrice": "Edit price",
       "priceUpdated": "Price updated.",
+      "priceUpdatedMany": "Price updated on {count} variants.",
       "variantUpdated": "Variant updated.",
       "discontinue": "Discontinue",
       "discontinued": "Variant discontinued.",
       "discontinueTitle": "Discontinue this variant?",
       "discontinueDescription": "{sku} stops being sellable. It is never deleted, because orders reference it.",
       "columns": {
-        "sku": "SKU",
         "options": "Options",
         "price": "Price",
-        "comparePrice": "Compare at",
         "costPrice": "Cost",
         "barcode": "Barcode",
-        "status": "Status"
+        "status": "Status",
+        "stock": "Stock"
+      },
+      "outOfStock": "Out of stock",
+      "lowStock": "Low",
+      "untracked": "Not tracked",
+      "saveStock": "Save stock ({count})",
+      "stockSaved": "Stock updated.",
+      "stockInvalid": "Quantities must be whole numbers, zero or more.",
+      "trackingOffNotice": "Inventory tracking is off for this product, so these quantities are recorded but never checked at checkout.",
+      "continue": "Continue",
+      "reactivated": "Variant is active again",
+      "realPrice": "Real price",
+      "realPriceHint": "The normal price of this size and colour.",
+      "offerPrice": "Offer price",
+      "offerPriceHint": "Leave empty if this is not on offer.",
+      "offerPreview": "Customers pay this. The real price shows crossed out, with a −{percent}% badge.",
+      "offerMustBeLower": "The offer price must be lower than the real price.",
+      "realPriceRequired": "Set a real price before adding an offer price.",
+      "costPriceHint": "What you pay your supplier. Never shown to customers.",
+      "applyTo": {
+        "title": "Apply to",
+        "this": "This variant",
+        "all": "All variants",
+        "pick": "Choose…",
+        "thisHint": "Only this variant changes.",
+        "copyHint": "The real and offer price are copied to {count, plural, =0 {no other variants yet — tick some above} one {# other variant} other {# other variants}}. Their cost price stays as it is."
       }
     }
   },
@@ -472,109 +635,6 @@
       "status": "Status"
     }
   },
-  "stock": {
-    "title": "Stock",
-    "description": "Stock levels per variant across every location.",
-    "pickProduct": "Product",
-    "pickVariant": "Variant",
-    "pickProductFirst": "Choose a product to list its variants.",
-    "pickVariantPrompt": "Choose a variant to see its stock across locations.",
-    "noSearchHint": "The API has no SKU search endpoint, so variants are found via their product.",
-    "empty": "This variant has no stock records yet.",
-    "columns": {
-      "location": "Location",
-      "onHand": "On hand",
-      "reserved": "Reserved",
-      "incoming": "Incoming",
-      "available": "Available",
-      "updated": "Updated"
-    },
-    "adjust": {
-      "title": "Adjust stock",
-      "description": "Writes a stock movement in the same transaction — the ledger is the source of truth.",
-      "open": "Adjust",
-      "location": "Location",
-      "qtyDelta": "Quantity change",
-      "qtyHint": "Positive adds stock, negative removes it. Zero is not allowed.",
-      "note": "Reason",
-      "noteHint": "Required — this is recorded in the movement ledger.",
-      "submit": "Apply adjustment",
-      "applied": "Stock adjusted. New balance: {balance}.",
-      "qtyRequired": "Enter a non-zero quantity.",
-      "noteRequired": "A reason is required."
-    }
-  },
-  "transfers": {
-    "title": "Transfers",
-    "description": "Move stock between locations.",
-    "newTransfer": "New transfer",
-    "createTitle": "Create transfer",
-    "created": "Transfer created.",
-    "detailTitle": "Transfer",
-    "noListHint": "The API has no transfer list endpoint yet, so open a transfer by its ID or create a new one.",
-    "lookup": "Open transfer by ID",
-    "lookupPlaceholder": "Transfer ID",
-    "open": "Open",
-    "fields": {
-      "fromLocation": "From location",
-      "toLocation": "To location",
-      "note": "Note",
-      "sameLocation": "Source and destination must be different."
-    },
-    "items": {
-      "title": "Items",
-      "addItem": "Add item",
-      "empty": "Add at least one item to transfer.",
-      "qtyRequested": "Requested",
-      "qtyDispatched": "Dispatched",
-      "qtyReceived": "Received",
-      "variant": "Variant"
-    },
-    "dispatch": {
-      "action": "Dispatch",
-      "title": "Dispatch this transfer?",
-      "description": "Stock leaves the source location now. Quantities default to what was requested.",
-      "done": "Transfer dispatched."
-    },
-    "receive": {
-      "action": "Receive",
-      "title": "Receive transfer",
-      "description": "Enter what actually arrived at the destination.",
-      "done": "Transfer received."
-    }
-  },
-  "counts": {
-    "title": "Stock counts",
-    "description": "Count stock at a location and apply the variance.",
-    "newCount": "New count",
-    "createTitle": "Start a stock count",
-    "created": "Stock count started.",
-    "detailTitle": "Stock count",
-    "noListHint": "The API has no count list endpoint yet, so open a count by its ID or start a new one.",
-    "lookup": "Open count by ID",
-    "lookupPlaceholder": "Count ID",
-    "open": "Open",
-    "fields": {
-      "location": "Location",
-      "scope": "Scope",
-      "variants": "Variants to count"
-    },
-    "scopeFull": "Full count",
-    "scopePartial": "Partial count",
-    "items": {
-      "title": "Counted quantities",
-      "systemQty": "System",
-      "countedQty": "Counted",
-      "variance": "Variance",
-      "empty": "No items in this count."
-    },
-    "record": "Save counted quantities",
-    "recorded": "Counted quantities saved.",
-    "applyAction": "Apply count",
-    "applyTitle": "Apply this count?",
-    "applyDescription": "Stock levels at this location are adjusted to the counted quantities and movements are written for every variance. This can't be undone.",
-    "applied": "Stock count applied."
-  },
   "suppliers": {
     "title": "Suppliers",
     "description": "Vendors you raise purchase orders against.",
@@ -588,7 +648,6 @@
     "deactivateDescription": "{name} can no longer be selected for new purchase orders. Existing orders are unaffected.",
     "empty": "No suppliers yet.",
     "fields": {
-      "code": "Code",
       "name": "Name",
       "contactName": "Contact name",
       "email": "Email",
@@ -602,22 +661,68 @@
     },
     "columns": {
       "name": "Supplier",
-      "code": "Code",
       "contact": "Contact",
       "terms": "Terms",
       "status": "Status"
     }
   },
+  "goodsReceipts": {
+    "title": "Goods receipts",
+    "description": "What actually arrived, against which purchase order, at which location.",
+    "empty": "Nothing has been received yet.",
+    "noPurchaseOrder": "No PO",
+    "columns": {
+      "number": "Receipt",
+      "purchaseOrder": "Purchase order",
+      "supplier": "Supplier",
+      "location": "Location",
+      "lines": "Lines",
+      "received": "Received"
+    }
+  },
+  "reports": {
+    "title": "Order report",
+    "description": "Orders and revenue over a period, from the orders themselves.",
+    "empty": "No orders in this period.",
+    "byStatusTitle": "By status",
+    "byStatusHint": "Where the orders in this period currently stand.",
+    "byDayTitle": "By day",
+    "totals": {
+      "orders": "Orders",
+      "revenue": "Revenue",
+      "average": "Average order"
+    },
+    "columns": {
+      "day": "Day",
+      "orders": "Orders",
+      "revenue": "Revenue"
+    },
+    "ranges": {
+      "7d": "Last 7 days",
+      "30d": "Last 30 days",
+      "90d": "Last 90 days",
+      "365d": "Last 12 months"
+    }
+  },
   "purchaseOrders": {
+    "empty": "No purchase orders match these filters.",
+    "searchPlaceholder": "Search PO number",
+    "receiptCount": "{count, plural, one {# receipt} other {# receipts}}",
+    "columns": {
+      "number": "PO number",
+      "supplier": "Supplier",
+      "destination": "Destination",
+      "received": "Received",
+      "expected": "Expected",
+      "total": "Total",
+      "created": "Created"
+    },
     "title": "Purchase orders",
     "description": "Order stock from suppliers and receive it into a location.",
     "newPo": "New purchase order",
     "createTitle": "Create purchase order",
     "created": "Purchase order created.",
     "detailTitle": "Purchase order",
-    "noListHint": "The API has no purchase-order list endpoint yet, so open one by its ID or create a new one.",
-    "lookup": "Open PO by ID",
-    "lookupPlaceholder": "Purchase order ID",
     "open": "Open",
     "fields": {
       "supplier": "Supplier",
@@ -755,10 +860,80 @@
       "done": "Refund issued.",
       "amountRequired": "Enter an amount greater than zero.",
       "amountTooHigh": "That's more than the {max} still refundable on this payment.",
-      "noCapturedPayment": "This order has no captured payment to refund."
+      "noCapturedPayment": "This order has no captured payment to refund.",
+      "hesabeHint": "This only records the refund here. Send the money back to the customer in the Hesabe merchant panel first (merchant.hesabe.com)."
+    },
+    "porter": {
+      "title": "Delivery — Porter Express",
+      "disabled": "Porter Express is not connected.",
+      "notSent": "Not sent for delivery yet.",
+      "notPaid": "Can be sent once the order is paid.",
+      "outsideKuwait": "Porter Express delivers inside Kuwait only. Send this order another way.",
+      "send": "Send to Porter Express",
+      "sendTitle": "Send to Porter Express",
+      "sendDescription": "This books a real courier pickup. Check the area before sending.",
+      "service": "Service",
+      "area": "Delivery area",
+      "chooseArea": "Choose the delivery area",
+      "areaMatched": "Matched from the customer's address. Change it if it's wrong.",
+      "areaNotMatched": "No exact match for the customer's area. Choose it from the list.",
+      "weight": "Weight (kg)",
+      "pieces": "Pieces",
+      "description": "Contents",
+      "confirmSend": "Book delivery",
+      "sent": "Sent to Porter Express. Tracking {tracking}.",
+      "tracking": "Tracking number",
+      "status": "Status",
+      "sentOn": "Sent {date}",
+      "printLabel": "Print label",
+      "refresh": "Update status",
+      "cancelBooking": "Cancel booking",
+      "cancelConfirm": "Cancel this Porter booking? The courier will not come. You can send the order again afterwards.",
+      "cancelled": "Porter booking cancelled.",
+      "pickupMissing": "GR8's pickup address for Porter is not set on the server yet, so sending will be refused.",
+      "statuses": {
+        "created": "Booked",
+        "in_transit": "In transit",
+        "out_for_delivery": "Out for delivery",
+        "delivered": "Delivered",
+        "returning": "Returning",
+        "returned": "Returned",
+        "cancelled": "Cancelled"
+      }
+    }
+  },
+  "subscribers": {
+    "title": "Subscribers",
+    "description": "Addresses given to the storefront's \"Join the list\" box.",
+    "empty": "Nobody has subscribed yet.",
+    "subscribed": "Subscribed",
+    "optedOut": "Opted out",
+    "unsubscribe": "Opt out",
+    "unsubscribed": "Address opted out.",
+    "unsubscribeTitle": "Opt this address out?",
+    "unsubscribeDescription": "{email} stops receiving anything. The address stays on record so it cannot be added back by mistake.",
+    "columns": {
+      "email": "Email",
+      "language": "Language",
+      "source": "Signed up at",
+      "joined": "Joined"
+    },
+    "languages": {
+      "ar": "Arabic",
+      "en": "English"
     }
   },
   "customers": {
+    "segments": {
+      "purchased": "Has purchased",
+      "registered": "Registered, no orders",
+      "pending": "Has open orders",
+      "marketing": "Accepts marketing"
+    },
+    "openOrders": "{count, plural, one {# open} other {# open}}",
+    "searchPlaceholder": "Search name, email or phone",
+    "whatsapp": "Message on WhatsApp",
+    "email": "Send an email",
     "title": "Customers",
     "description": "Storefront customer accounts and their addresses.",
     "detailTitle": "Customer",
@@ -766,6 +941,8 @@
     "updated": "Customer updated.",
     "anonymous": "(no name)",
     "columns": {
+      "orders": "Orders",
+      "spent": "Spent",
       "name": "Customer",
       "email": "Email",
       "phone": "Phone",
@@ -791,7 +968,61 @@
       "defaultBilling": "Default billing"
     }
   },
+  "contactMessages": {
+    "title": "Contact messages",
+    "description": "Messages sent through the storefront's Contact Us form.",
+    "empty": "No messages yet.",
+    "noSubject": "(no subject)",
+    "updated": "Message updated.",
+    "closeMessage": "Mark as closed",
+    "reopen": "Reopen",
+    "columns": {
+      "from": "From",
+      "subject": "Subject",
+      "status": "Status",
+      "received": "Received"
+    },
+    "statuses": {
+      "new": "New",
+      "read": "Read",
+      "closed": "Closed"
+    },
+    "fields": {
+      "name": "Name",
+      "email": "Email",
+      "phone": "Phone",
+      "locale": "Language"
+    },
+    "locales": {
+      "ar": "Arabic",
+      "en": "English"
+    }
+  },
   "settings": {
+    "contact": {
+      "title": "Contact details",
+      "description": "The email, phone and links the storefront shows in its footer, top bar and contact page.",
+      "email": "Email",
+      "phone": "Phone",
+      "phoneHint": "As you want it shown, e.g. +965 9727 5271.",
+      "whatsapp": "WhatsApp number",
+      "whatsappHint": "Digits only, with the country code and no +, e.g. 96597275271.",
+      "addressAr": "Address (Arabic)",
+      "addressEn": "Address (English)",
+      "hoursAr": "Opening hours (Arabic)",
+      "hoursEn": "Opening hours (English)",
+      "socialTitle": "Social links",
+      "socialHint": "Leave one empty to remove its icon from the site.",
+      "facebook": "Facebook",
+      "instagram": "Instagram",
+      "tiktok": "TikTok",
+      "youtube": "YouTube",
+      "snapchat": "Snapchat",
+      "urlInvalid": "Enter a full link, starting with https://",
+      "whatsappDigits": "Digits only — country code first, no + or spaces.",
+      "saved": "{count, plural, one {Contact detail saved.} other {# contact details saved.}}",
+      "noChanges": "Nothing changed."
+    },
     "title": "Settings",
     "description": "Store configuration, grouped by area.",
     "empty": "No settings have been defined yet.",
@@ -847,8 +1078,13 @@
     "noImage": "No image set."
   },
   "banners": {
+    "columns": {
+      "banner": "Banner",
+      "placement": "Placement",
+      "order": "Order"
+    },
     "title": "Banners",
-    "description": "Hero slides and promotional strips shown on the storefront.",
+    "description": "Hero slides shown in the homepage banner slider.",
     "newBanner": "New banner",
     "createTitle": "Create banner",
     "editTitle": "Edit banner",
@@ -860,12 +1096,8 @@
     "deactivateDescription": "{name} will stop appearing on the storefront. It can be reactivated later.",
     "empty": "No banners yet.",
     "untitled": "Untitled banner",
-    "allPlacements": "All placements",
     "placements": {
-      "home_hero": "Home hero",
-      "home_promo": "Home promo",
-      "category_top": "Category top",
-      "checkout_strip": "Checkout strip"
+      "home_hero": "Home hero"
     },
     "themes": {
       "dark": "Dark artwork, light text",
@@ -882,7 +1114,6 @@
       "en": "English"
     },
     "fields": {
-      "placement": "Placement",
       "textTheme": "Overlay text",
       "desktopImage": "Desktop image",
       "desktopHint": "Wide crop, around 2400x1030.",
@@ -906,13 +1137,14 @@
     }
   },
   "pages": {
+    "columns": {
+      "page": "Page",
+      "slug": "Slug"
+    },
     "title": "Pages",
     "description": "Static pages such as shipping, returns and terms.",
-    "newPage": "New page",
-    "createTitle": "Create page",
     "editTitle": "Edit page",
     "formDescription": "Content and SEO for both locales. A page is only visible on the storefront once published.",
-    "created": "Page created.",
     "updated": "Page updated.",
     "unpublished": "Page returned to draft.",
     "unpublish": "Unpublish",
@@ -922,7 +1154,8 @@
     "templates": {
       "default": "Default",
       "full_width": "Full width",
-      "contact": "Contact"
+      "contact": "Contact",
+      "plain": "Plain"
     },
     "statuses": {
       "draft": "Draft",
@@ -944,58 +1177,129 @@
       "metaDescription": "Meta description"
     },
     "validation": {
-      "codeRequired": "A code is required.",
-      "titleRequired": "Both Arabic and English need a title."
-    }
+      "titleRequired": "Both Arabic and English need a title.",
+      "codeRequired": "A code is required."
+    },
+    "newPage": "New page",
+    "createTitle": "New page",
+    "created": "Page created"
   },
   "menus": {
+    "columns": {
+      "item": "Item",
+      "destination": "Destination"
+    },
     "title": "Menus",
     "description": "Header and footer navigation shown on the storefront.",
-    "newMenu": "New menu",
-    "createTitle": "Create menu",
-    "editTitle": "Edit menu",
-    "formDescription": "A menu is identified by its code, which the storefront asks for by name.",
-    "created": "Menu created.",
-    "updated": "Menu updated.",
     "empty": "No menus yet.",
     "noItems": "No items in this menu yet.",
-    "newItem": "Add item",
-    "newItemTitle": "Add menu item",
     "editItemTitle": "Edit menu item",
-    "itemFormDescription": "Label per locale, and where the link goes.",
-    "itemCreated": "Item added.",
+    "itemFormDescription": "Menu items are fixed — only the label per locale and whether it's shown can change.",
     "itemUpdated": "Item updated.",
-    "itemDeactivated": "Item deactivated.",
-    "deactivateItemTitle": "Deactivate this item?",
-    "deactivateItemDescription": "{name} will stop appearing in the menu. It can be reactivated later.",
     "linkTypes": {
+      "url": "URL",
       "category": "Category",
-      "brand": "Brand",
+      "product": "Product",
       "collection": "Collection",
-      "page": "Page",
-      "url": "URL"
+      "page": "Page"
     },
     "fields": {
-      "code": "Code",
-      "codeHint": "The storefront requests main_nav for the header, and footer_* for the footer columns.",
       "isActive": "Active",
       "label": {
         "ar": "Label (Arabic)",
         "en": "Label (English)"
       },
-      "parent": "Parent",
-      "topLevel": "Top level",
-      "linkType": "Links to",
+      "linkType": "Link type",
       "linkUrl": "URL",
-      "linkTargetId": "Target id",
-      "badge": "Badge",
-      "sortOrder": "Order"
+      "linkTargetId": "Target ID",
+      "parent": "Parent",
+      "sortOrder": "Sort order"
+    },
+    "validation": {
+      "labelRequired": "Both Arabic and English need a label.",
+      "linkUrlRequired": "A URL is required for this link type.",
+      "linkTargetRequired": "A target ID is required for this link type."
+    },
+    "newItem": "Add item",
+    "newItemTitle": "New menu item",
+    "itemCreated": "Menu item added",
+    "itemDeleted": "Menu item removed",
+    "deleteItemTitle": "Remove \"{label}\"?",
+    "deleteItemDescription": "The entry and anything nested under it will be removed from the menu.",
+    "topLevel": "Top level",
+    "hints": {
+      "linkTargetId": "The numeric id of the category, product, collection or page this links to."
+    }
+  },
+  "dashboard": {
+    "title": "Analytics",
+    "ranges": {
+      "7d": "Last 7 days",
+      "30d": "Last 30 days",
+      "90d": "Last 90 days"
+    },
+    "kpi": {
+      "revenue": "Revenue",
+      "orders": "Orders",
+      "avgOrderValue": "Avg. order value",
+      "activeCustomers": "Active customers"
+    },
+    "charts": {
+      "revenueOverTime": "Revenue over time",
+      "ordersOverTime": "Orders over time",
+      "statusBreakdown": "Orders by status",
+      "paymentBreakdown": "Orders by payment status",
+      "topProducts": "Top products",
+      "lowStock": "Low stock"
+    },
+    "noData": "No data for this period yet.",
+    "lowStockEmpty": "Nothing below its reorder threshold right now.",
+    "unitsSold": "{count} units sold",
+    "onHandOfThreshold": "{onHand} on hand (of {threshold})"
+  },
+  "coupons": {
+    "title": "Coupons",
+    "description": "Discount codes shoppers enter at checkout.",
+    "newCoupon": "New coupon",
+    "createTitle": "New coupon",
+    "editTitle": "Edit coupon",
+    "formDescription": "The code is matched case-insensitively, so shoppers can type it however they like.",
+    "created": "Coupon created",
+    "updated": "Coupon updated",
+    "empty": "No coupons yet.",
+    "minSpend": "Min spend {amount}",
+    "usedUnlimited": "{used} used",
+    "columns": {
+      "code": "Code",
+      "discount": "Discount",
+      "conditions": "Conditions",
+      "usage": "Used",
+      "window": "Active window"
+    },
+    "discountTypes": {
+      "percent": "Percentage",
+      "fixed": "Fixed amount"
+    },
+    "fields": {
+      "code": "Code",
+      "discountType": "Discount type",
+      "percentValue": "Percent off",
+      "fixedValue": "Amount off (KWD)",
+      "minSubtotal": "Minimum spend (KWD)",
+      "startsAt": "Starts",
+      "endsAt": "Ends",
+      "maxRedemptions": "Usage limit",
+      "isActive": "Active"
+    },
+    "hints": {
+      "code": "What the shopper types. Case does not matter.",
+      "minSubtotal": "Leave blank to apply at any order value.",
+      "maxRedemptions": "Leave blank for unlimited uses."
     },
     "validation": {
       "codeRequired": "A code is required.",
-      "labelRequired": "Both Arabic and English need a label.",
-      "urlRequired": "A URL is required for this link type.",
-      "targetRequired": "A target id is required for this link type."
+      "valueRequired": "The discount must be greater than zero.",
+      "percentMax": "A percentage discount cannot exceed 100%."
     }
   }
 }

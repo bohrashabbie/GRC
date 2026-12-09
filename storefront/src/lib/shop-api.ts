@@ -2,6 +2,8 @@ import type {
   Address,
   Banner,
   BannerPlacement,
+  BrandDetail,
+  BrandSummary,
   Cart,
   CategoryNode,
   City,
@@ -11,6 +13,8 @@ import type {
   OrderDetail,
   OrderSummary,
   PaymentMethod,
+  PlaceOrderInput,
+  PlacedOrder,
   ProductCard,
   ProductDetail,
   ProductListResponse,
@@ -19,6 +23,14 @@ import type {
   ShippingMethod,
   StaticPage,
   StoreLocation,
+  VariantStock,
+} from "@/types/shop";
+import type { CurrencyRate } from "@/lib/currency";
+import type {
+  AccountSummary,
+  Customer,
+  CustomerSession,
+  RegisterInput,
 } from "@/types/shop";
 import {
   fixtureAddresses,
@@ -68,6 +80,9 @@ const BASE_URL =
   process.env.NEXT_PUBLIC_SHOP_API_URL ??
   "http://localhost:8000/shop/v1";
 
+/** Every cached catalogue read carries this tag. */
+export const SHOP_CACHE_TAG = "shop";
+
 export class ShopApiError extends Error {
   constructor(
     readonly code: string,
@@ -87,6 +102,9 @@ interface FetchOptions {
   searchParams?: Record<string, string | number | undefined>;
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
+  /** Customer session token. Read from an httpOnly cookie by the caller — it
+   *  never originates in browser JavaScript. */
+  token?: string | null;
 }
 
 async function shopFetch<T>(path: string, options: FetchOptions): Promise<T> {
@@ -99,8 +117,13 @@ async function shopFetch<T>(path: string, options: FetchOptions): Promise<T> {
   // opts these routes out of static prerendering. Without it a product added in
   // the admin stays invisible until the ISR window expires or the image is
   // rebuilt — fine under traffic, wrong while the catalogue is being built.
+  // Anything personal or mutating is never cached, whatever the caller asked:
+  // a cached response to a signed-in request would be served to the next
+  // visitor.
   const live =
     options.revalidate === false ||
+    Boolean(options.token) ||
+    (options.method ?? "GET") !== "GET" ||
     (REVALIDATE_OVERRIDE !== null && REVALIDATE_OVERRIDE <= 0);
   const window =
     REVALIDATE_OVERRIDE !== null ? REVALIDATE_OVERRIDE : options.revalidate || 300;
@@ -110,9 +133,12 @@ async function shopFetch<T>(path: string, options: FetchOptions): Promise<T> {
     headers: {
       "Accept-Language": options.locale,
       ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
     },
     body: options.body ? JSON.stringify(options.body) : undefined,
-    next: live ? undefined : { revalidate: window },
+    // Tagged so the API can clear every cached read at once after an admin
+    // write or an order (see app/api/revalidate).
+    next: live ? undefined : { revalidate: window, tags: [SHOP_CACHE_TAG] },
     cache: live ? "no-store" : undefined,
   });
 
@@ -186,10 +212,20 @@ export async function getProductList(
       revalidate: 300,
       searchParams: {
         category: query.category,
+        collection: query.collection,
+        brand: query.brand,
         q: query.q,
         colour: query.colour?.join(","),
         size: query.size?.join(","),
         season: query.season?.join(","),
+        // Options beyond colour and size go over as their own code, which is
+        // exactly what /shop/v1/products reads them back as.
+        ...Object.fromEntries(
+          Object.entries(query.options ?? {}).map(([code, values]) => [
+            code,
+            values.join(","),
+          ]),
+        ),
         min_price: query.minPrice,
         max_price: query.maxPrice,
         sort: query.sort,
@@ -263,6 +299,87 @@ export async function getBanners(
   }
 }
 
+/**
+ * Brands with at least one product. Unlike the menu this is not structural —
+ * a failure here should surface as an empty brand index, not take a page down,
+ * so the caller decides what an empty list means.
+ */
+/**
+ * Public settings only — the API filters on is_public, so nothing internal
+ * (tax country, default rate) can reach the browser. Failure yields an empty
+ * map: a missing CR number must not take the footer, and so every page, down.
+ */
+export async function getPublicSettings(
+  locale: LocaleCode,
+): Promise<Record<string, unknown>> {
+  try {
+    return await shopFetch<Record<string, unknown>>("/settings", {
+      locale,
+      revalidate: 3600,
+    });
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The order total, in KWD, above which standard delivery is free.
+ *
+ * Read from the same `shipping.free_threshold` setting the API charges by, so
+ * the banner, the cart and the checkout can never promise a different amount
+ * from the one actually applied (they once said 200 while orders used 300).
+ * Returned without trailing zeros ("25", "37.5"), ready for a sentence.
+ */
+export async function getFreeShippingThreshold(locale: LocaleCode): Promise<string> {
+  const settings = await getPublicSettings(locale);
+  const value = Number(settings["shipping.free_threshold"]);
+  // Only when the API cannot be asked. Keep it equal to the API default.
+  return Number.isFinite(value) && value > 0 ? String(value) : "25";
+}
+
+/**
+ * Display currencies with today's rate per 1 KWD. Failure yields KWD alone:
+ * the site still works, it just cannot convert.
+ */
+export async function getCurrencies(locale: LocaleCode): Promise<CurrencyRate[]> {
+  try {
+    const data = await shopFetch<{ items: CurrencyRate[] }>("/currencies", {
+      locale,
+      revalidate: 3600,
+    });
+    return data.items.length ? data.items : [{ code: "KWD", rate: "1" }];
+  } catch {
+    return [{ code: "KWD", rate: "1" }];
+  }
+}
+
+export async function getBrands(locale: LocaleCode): Promise<BrandSummary[]> {
+  try {
+    const data = await shopFetch<{ items: BrandSummary[] }>("/brands", {
+      locale,
+      revalidate: 600,
+    });
+    return data.items;
+  } catch {
+    return [];
+  }
+}
+
+export async function getBrand(
+  slug: string,
+  locale: LocaleCode,
+): Promise<BrandDetail | null> {
+  try {
+    return await shopFetch<BrandDetail>(`/brands/${slug}`, {
+      locale,
+      revalidate: 600,
+    });
+  } catch (error) {
+    if (error instanceof ShopApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
 export async function getCollection(code: string, locale: LocaleCode): Promise<Collection> {
   return liveCatalog(
     () => shopFetch<Collection>(`/collections/${code}`, { locale, revalidate: 600 }),
@@ -306,7 +423,7 @@ export async function getPage(slug: string, locale: LocaleCode): Promise<StaticP
 export async function getPageSlugs(): Promise<string[]> {
   try {
     return await shopFetch<string[]>("/pages/slugs", { locale: "ar", revalidate: 3600 });
-  } catch (error) {
+  } catch {
     // Build-time only: an unreachable API must not fail the build.
     if (!USE_FIXTURES || !ALLOW_CATALOG_FALLBACK) return [];
     return fixturePageSlugs();
@@ -318,6 +435,28 @@ export async function getProductSlugs(): Promise<string[]> {
     () => shopFetch<string[]>("/products/slugs", { locale: "ar", revalidate: 3600 }),
     () => fixtureProductSlugs(),
   );
+}
+
+export interface ContactInput {
+  name: string;
+  email: string;
+  phone: string | null;
+  subject: string | null;
+  message: string;
+}
+
+export async function sendContactMessage(
+  input: ContactInput,
+  locale: LocaleCode,
+): Promise<void> {
+  // No fixture branch: with the backend down the form should say so rather
+  // than pretend a message was delivered.
+  await shopFetch<{ id: string }>("/contact", {
+    locale,
+    revalidate: false,
+    method: "POST",
+    body: input,
+  });
 }
 
 export async function getStores(locale: LocaleCode): Promise<StoreLocation[]> {
@@ -338,23 +477,44 @@ export async function getRegions(locale: LocaleCode): Promise<Region[]> {
   );
 }
 
+/**
+ * Areas, from the same source as the governorates above.
+ *
+ * This used to short-circuit to fixtures whenever USE_FIXTURES was on, while
+ * getRegions read live — so the governorate ids were database rows and the area
+ * ids were fixture slugs, nothing ever matched, and the area dropdown was
+ * permanently empty. Both now go through liveCatalog against one vocabulary.
+ */
 export async function getCities(locale: LocaleCode, regionId?: string): Promise<City[]> {
-  if (USE_FIXTURES) return fixtureCities(locale, regionId);
-  return shopFetch<City[]>("/cities", {
-    locale,
-    revalidate: 3600,
-    searchParams: { region_id: regionId },
-  });
+  return liveCatalog(
+    () =>
+      shopFetch<City[]>("/cities", {
+        locale,
+        revalidate: 3600,
+        searchParams: { region_id: regionId },
+      }),
+    () => fixtureCities(locale, regionId),
+  );
 }
 
 export async function getShippingMethods(locale: LocaleCode): Promise<ShippingMethod[]> {
-  if (USE_FIXTURES) return fixtureShippingMethods(locale);
-  return shopFetch<ShippingMethod[]>("/shipping-methods", { locale, revalidate: 600 });
+  // Always the API's list: prices are staff-set in Settings, and only the
+  // API reads them. The fixture is a fallback for an API that cannot be asked.
+  try {
+    return await shopFetch<ShippingMethod[]>("/shipping-methods", { locale, revalidate: 600 });
+  } catch {
+    return fixtureShippingMethods(locale, await getFreeShippingThreshold(locale));
+  }
 }
 
 export async function getPaymentMethods(locale: LocaleCode): Promise<PaymentMethod[]> {
-  if (USE_FIXTURES) return fixturePaymentMethods(locale);
-  return shopFetch<PaymentMethod[]>("/payment-methods", { locale, revalidate: 600 });
+  // Always the API's list: it knows whether the gateway is configured, so a
+  // method can never be offered here that the checkout would then refuse.
+  try {
+    return await shopFetch<PaymentMethod[]>("/payment-methods", { locale, revalidate: 600 });
+  } catch {
+    return fixturePaymentMethods();
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -365,25 +525,307 @@ export async function getPaymentMethods(locale: LocaleCode): Promise<PaymentMeth
  * The real endpoint takes a cart id from a cookie and returns the server's
  * view. The fixture path rebuilds it from ids the browser persisted — but the
  * arithmetic still happens outside any component, in `mocks/cart-engine.ts`.
+ *
+ * The *products* behind those ids are fetched live whenever the catalogue is
+ * live, even though the totals are still computed by the stand-in engine.
+ * Pricing a live catalogue against fixture products would find no match for a
+ * real variant and quietly drop the line, which is how a cart ends up empty
+ * one click after something was added to it.
  */
 export async function getCart(
   stored: StoredLine[],
   locale: LocaleCode,
   couponCode: string | null = null,
-  shippingPrice: string | null = null,
+  /** The method chosen at checkout; until then the cart assumes standard. */
+  shippingMethodId: string | null = null,
+  /** What the API quoted for this code, in KWD. */
+  couponDiscount: string | null = null,
 ): Promise<Cart> {
-  if (USE_FIXTURES) return fixtureBuildCart(stored, locale, couponCode, shippingPrice);
-  return shopFetch<Cart>("/cart", { locale, revalidate: false });
+  if (!USE_FIXTURES) return shopFetch<Cart>("/cart", { locale, revalidate: false });
+
+  const slugs = [...new Set(stored.map((line) => line.productSlug))];
+  const resolved = await Promise.all(slugs.map((slug) => getProduct(slug, locale)));
+  const bySlug = new Map(slugs.map((slug, index) => [slug, resolved[index]]));
+
+  // The discount comes from the API's own quote, so the cart never prices a
+  // coupon differently from the checkout that redeems it.
+  // Priced the way the API will charge: the chosen method's staff-set rate,
+  // and only standard delivery ever becomes free past the threshold.
+  const [methods, freeShippingFrom] = await Promise.all([
+    getShippingMethods(locale),
+    getFreeShippingThreshold(locale),
+  ]);
+  const chosen =
+    methods.find((method) => method.id === shippingMethodId) ??
+    methods.find((method) => method.id === "standard") ??
+    methods[0];
+
+  return fixtureBuildCart(
+    stored,
+    locale,
+    couponCode,
+    chosen ? { price: chosen.price, freeEligible: chosen.id === "standard" } : null,
+    (slug) => bySlug.get(slug) ?? null,
+    couponDiscount,
+    freeShippingFrom,
+  );
 }
 
-export async function validateCoupon(code: string, locale: LocaleCode): Promise<boolean> {
-  if (USE_FIXTURES) return fixtureValidateCoupon(code);
+/**
+ * Advisory check for the cart's coupon box.
+ *
+ * The subtotal goes with it because a code can carry a minimum spend, so
+ * whether it applies is not a property of the code alone. This is not binding:
+ * checkout re-validates and redeems inside the order's own transaction, so a
+ * code exhausted between here and there still fails at the till.
+ */
+/** The footer's "Join the list" box. Signing up twice is not an error. */
+export async function subscribeNewsletter(
+  email: string,
+  locale: LocaleCode,
+): Promise<boolean> {
   try {
-    await shopFetch("/cart/coupon", { locale, revalidate: false, method: "POST", body: { code } });
+    await shopFetch("/newsletter", {
+      locale,
+      revalidate: false,
+      method: "POST",
+      body: { email },
+    });
     return true;
   } catch {
     return false;
   }
+}
+
+export type CouponCheck =
+  | { ok: true; code: string; discount: string }
+  | { ok: false; message: string | null };
+
+export async function validateCoupon(
+  code: string,
+  locale: LocaleCode,
+  subtotal: string,
+): Promise<CouponCheck> {
+  // Coupons are read live even while the cart's arithmetic is still local:
+  // the codes live in the admin, and a fixture list of two invented codes
+  // rejected every real one staff created.
+  if (!USE_LIVE_CATALOG) {
+    return fixtureValidateCoupon(code)
+      ? { ok: true, code: code.trim().toUpperCase(), discount: "0.000" }
+      : { ok: false, message: null };
+  }
+  try {
+    const quote = await shopFetch<{ code: string; discount_total: string }>(
+      "/cart/coupon",
+      { locale, revalidate: false, method: "POST", body: { code, subtotal } },
+    );
+    return { ok: true, code: quote.code, discount: quote.discount_total };
+  } catch (error) {
+    // The API says why — expired, below the minimum, all used up. That is far
+    // more use to a shopper than "isn't valid".
+    const message = error instanceof ShopApiError ? error.message : null;
+    return { ok: false, message };
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Checkout                                                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Live stock for the ids the browser is holding.
+ *
+ * Advisory: it lets the cart correct itself before the shopper commits. The
+ * check that actually prevents an oversell is the conditional decrement inside
+ * `placeOrder`, which runs in the same transaction as the order insert.
+ */
+export async function getVariantStock(
+  variantIds: number[],
+  locale: LocaleCode,
+): Promise<VariantStock[]> {
+  if (variantIds.length === 0) return [];
+  return shopFetch<VariantStock[]>("/stock/check", {
+    locale,
+    revalidate: false,
+    method: "POST",
+    body: { variant_ids: variantIds },
+  });
+}
+
+/**
+ * Places the order. Never cached, never retried automatically — a retry after
+ * an ambiguous failure could double-charge and double-decrement.
+ *
+ * Throws ShopApiError with code `insufficient_stock` and a populated `details`
+ * when a line cannot be filled; no order is created in that case.
+ */
+export async function placeOrder(
+  input: PlaceOrderInput,
+  token: string | null,
+  locale: LocaleCode,
+): Promise<PlacedOrder> {
+  return shopFetch<PlacedOrder>("/checkout", {
+    locale,
+    revalidate: false,
+    method: "POST",
+    body: input,
+    token,
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Customer accounts and wishlist                                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * These four are the only calls that carry a credential, and none of them is
+ * ever cached — `revalidate: false` on every one, because a wishlist shared
+ * between two shoppers via the ISR cache would be a data leak, not a stale
+ * page.
+ */
+
+export async function registerCustomer(
+  input: RegisterInput,
+  locale: LocaleCode,
+): Promise<CustomerSession> {
+  return shopFetch<CustomerSession>("/account/register", {
+    locale,
+    revalidate: false,
+    method: "POST",
+    body: input,
+  });
+}
+
+export async function loginCustomer(
+  email: string,
+  password: string,
+  locale: LocaleCode,
+): Promise<CustomerSession> {
+  return shopFetch<CustomerSession>("/account/login", {
+    locale,
+    revalidate: false,
+    method: "POST",
+    body: { email, password },
+  });
+}
+
+export async function fetchCustomer(
+  token: string,
+  locale: LocaleCode,
+): Promise<Customer> {
+  return shopFetch<Customer>("/account/me", { locale, revalidate: false, token });
+}
+
+export async function fetchWishlist(
+  token: string,
+  locale: LocaleCode,
+): Promise<{ product_ids: number[] }> {
+  return shopFetch<{ product_ids: number[] }>("/wishlist", {
+    locale,
+    revalidate: false,
+    token,
+  });
+}
+
+export async function saveToWishlist(
+  productId: string,
+  token: string,
+  locale: LocaleCode,
+): Promise<{ product_ids: number[] }> {
+  return shopFetch<{ product_ids: number[] }>(`/wishlist/${productId}`, {
+    locale,
+    revalidate: false,
+    method: "POST",
+    body: {},
+    token,
+  });
+}
+
+export async function removeFromWishlist(
+  productId: string,
+  token: string,
+  locale: LocaleCode,
+): Promise<{ product_ids: number[] }> {
+  return shopFetch<{ product_ids: number[] }>(`/wishlist/${productId}`, {
+    locale,
+    revalidate: false,
+    method: "DELETE",
+    token,
+  });
+}
+
+export async function updateProfile(
+  input: { first_name?: string; last_name?: string; email?: string; phone?: string | null },
+  token: string,
+  locale: LocaleCode,
+): Promise<Customer> {
+  return shopFetch<Customer>("/account/profile", {
+    locale,
+    revalidate: false,
+    method: "PATCH",
+    body: input,
+    token,
+  });
+}
+
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+  token: string,
+  locale: LocaleCode,
+): Promise<void> {
+  await shopFetch<unknown>("/account/password", {
+    locale,
+    revalidate: false,
+    method: "POST",
+    body: { current_password: currentPassword, new_password: newPassword },
+    token,
+  });
+}
+
+export async function fetchAccountOrders(
+  token: string,
+  locale: LocaleCode,
+): Promise<OrderSummary[]> {
+  return shopFetch<OrderSummary[]>("/account/orders", {
+    locale,
+    revalidate: false,
+    token,
+  });
+}
+
+export async function fetchAccountOrder(
+  orderNumber: string,
+  token: string,
+  locale: LocaleCode,
+): Promise<OrderDetail> {
+  return shopFetch<OrderDetail>(`/account/orders/${orderNumber}`, {
+    locale,
+    revalidate: false,
+    token,
+  });
+}
+
+export async function fetchAccountAddresses(
+  token: string,
+  locale: LocaleCode,
+): Promise<Address[]> {
+  return shopFetch<Address[]>("/account/addresses", {
+    locale,
+    revalidate: false,
+    token,
+  });
+}
+
+export async function fetchAccountSummary(
+  token: string,
+  locale: LocaleCode,
+): Promise<AccountSummary> {
+  return shopFetch<AccountSummary>("/account/summary", {
+    locale,
+    revalidate: false,
+    token,
+  });
 }
 
 /* -------------------------------------------------------------------------- */

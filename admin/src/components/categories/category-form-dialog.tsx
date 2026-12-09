@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useLocale, useTranslations } from "next-intl"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useForm } from "react-hook-form"
 import { toast } from "sonner"
 import { z } from "zod"
@@ -38,11 +38,11 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { MediaPicker } from "@/components/media/media-picker"
 import { TranslationNameFields } from "@/components/translations-fields"
-import { categoriesApi, mediaApi } from "@/lib/api/endpoints"
+import { categoriesApi, categoryTypesApi } from "@/lib/api/endpoints"
 import { applyFieldErrors, isApiError } from "@/lib/api/errors"
 import { getErrorMessage } from "@/lib/api/error-message"
-import { translatedName } from "@/lib/format"
-import { CATEGORY_DIMENSIONS, humanizeStatus } from "@/lib/status"
+import { translatedLabel, translatedName } from "@/lib/format"
+
 import {
   fromNameTranslationForm,
   toNameTranslationForm,
@@ -56,11 +56,11 @@ function useCategorySchema() {
   const c = useTranslations("catalog")
   return z
     .object({
-      code: z.string().min(1, c("validation.codeRequired")),
       dimension: z.string().min(1),
       parent_id: z.string(),
       sort_order: z.coerce.number().int(),
       show_in_menu: z.boolean(),
+      show_on_home: z.boolean(),
       is_active: z.boolean(),
       translations: z.object({
         ar: z.object({ name: z.string(), slug: z.string() }),
@@ -74,7 +74,7 @@ function useCategorySchema() {
 }
 
 type FormValues = z.infer<ReturnType<typeof useCategorySchema>>
-const FIELD_NAMES = ["code", "dimension", "parent_id", "sort_order"] as const
+const FIELD_NAMES = ["dimension", "parent_id", "sort_order"] as const
 
 export function CategoryFormDialog({
   category,
@@ -98,11 +98,14 @@ export function CategoryFormDialog({
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      code: category?.code ?? "",
-      dimension: category?.dimension ?? defaultDimension ?? CATEGORY_DIMENSIONS[0],
+      dimension: category?.dimension ?? defaultDimension ?? "category",
       parent_id: category?.parent_id ? String(category.parent_id) : NO_PARENT,
       sort_order: category?.sort_order ?? 0,
       show_in_menu: category?.show_in_menu ?? true,
+      // Off by default: the home row is a short shelf staff curate, and
+      // a new category joining it unannounced is how that row ends up
+      // with nine circles nobody chose.
+      show_on_home: category?.show_on_home ?? false,
       is_active: category?.is_active ?? true,
       translations: toNameTranslationForm(category?.translations),
     },
@@ -113,22 +116,23 @@ export function CategoryFormDialog({
   const [imageMediaId, setImageMediaId] = useState<number | null>(
     category?.image_media_id ?? null
   )
-  const [imageKey, setImageKey] = useState<string | null>(null)
-
-  // CategoryOut carries only the id, so the preview needs one lookup.
-  const imageQuery = useQuery({
-    queryKey: ["media", category?.image_media_id],
-    queryFn: ({ signal }) => mediaApi.get(category!.image_media_id!, signal),
-    enabled: open && !!category?.image_media_id,
-  })
-
-  useEffect(() => {
-    if (imageQuery.data) setImageKey(imageQuery.data.storage_key)
-  }, [imageQuery.data])
+  // CategoryOut now resolves the storage key alongside the id, so the preview
+  // renders straight from the record instead of a follow-up request per form.
+  const [imageKey, setImageKey] = useState<string | null>(
+    category?.image_key ?? null
+  )
 
   const dimension = form.watch("dimension")
 
   // Parent options come from the same dimension — the trees are separate.
+  // Staff-managed list of trees, same source the categories page reads.
+  const typesQuery = useQuery({
+    queryKey: queryKeys.categoryTypes.list(true),
+    queryFn: ({ signal }) => categoryTypesApi.list({ is_active: true }, signal),
+    enabled: open,
+  })
+  const categoryTypes = typesQuery.data ?? []
+
   const parentsQuery = useQuery({
     queryKey: queryKeys.categories.list({ dimension, is_active: null }),
     queryFn: ({ signal }) =>
@@ -148,22 +152,22 @@ export function CategoryFormDialog({
     try {
       if (isEdit) {
         await categoriesApi.update(category.id, {
-          code: values.code,
           dimension: values.dimension,
           parent_id: parentId,
           sort_order: values.sort_order,
           show_in_menu: values.show_in_menu,
+          show_on_home: values.show_on_home,
           is_active: values.is_active,
           image_media_id: imageMediaId,
           translations,
         })
       } else {
         await categoriesApi.create({
-          code: values.code,
           dimension: values.dimension,
           parent_id: parentId,
           sort_order: values.sort_order,
           show_in_menu: values.show_in_menu,
+          show_on_home: values.show_on_home,
           is_active: values.is_active,
           image_media_id: imageMediaId,
           translations,
@@ -198,7 +202,7 @@ export function CategoryFormDialog({
             className="flex flex-col gap-4"
             noValidate
           >
-            <TranslationNameFields control={form.control} showSlug />
+            <TranslationNameFields control={form.control} />
 
             <MediaPicker
               value={imageMediaId}
@@ -228,9 +232,9 @@ export function CategoryFormDialog({
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        {CATEGORY_DIMENSIONS.map((d) => (
-                          <SelectItem key={d} value={d}>
-                            {humanizeStatus(d)}
+                        {categoryTypes.map((type) => (
+                          <SelectItem key={type.id} value={type.code}>
+                            {translatedLabel(type.translations, locale)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -277,19 +281,6 @@ export function CategoryFormDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField
                 control={form.control}
-                name="code"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{cat("fields.code")}</FormLabel>
-                    <FormControl>
-                      <Input dir="ltr" disabled={isEdit} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
                 name="sort_order"
                 render={({ field }) => (
                   <FormItem>
@@ -324,14 +315,19 @@ export function CategoryFormDialog({
 
             <FormField
               control={form.control}
-              name="is_active"
+              name="show_on_home"
               render={({ field }) => (
                 <FormItem>
                   <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
-                    <Label htmlFor="cat-active">{cat("fields.isActive")}</Label>
+                    <div className="flex flex-col gap-0.5">
+                      <Label htmlFor="cat-home">{t("fields.showOnHome")}</Label>
+                      <span className="text-xs text-muted-foreground">
+                        {t("fields.showOnHomeHint")}
+                      </span>
+                    </div>
                     <FormControl>
                       <Switch
-                        id="cat-active"
+                        id="cat-home"
                         checked={field.value}
                         onCheckedChange={field.onChange}
                       />

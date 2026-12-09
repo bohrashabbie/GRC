@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import require
 from app.models.cms import Menu, MenuItem
 from app.schemas.cms import (
-    MenuCreate,
     MenuItemCreate,
     MenuItemRead,
     MenuItemUpdate,
@@ -17,15 +16,6 @@ from app.schemas.cms import (
 from app.services import cms_service
 
 router = APIRouter()
-
-
-@router.post("", response_model=MenuRead, status_code=status.HTTP_201_CREATED)
-def create_menu(
-    payload: MenuCreate,
-    db: Session = Depends(get_db),
-    _user=Depends(require("cms.menu.manage")),
-) -> Menu:
-    return cms_service.create_menu(db, payload)
 
 
 @router.get("")
@@ -59,17 +49,19 @@ def update_menu(
     return cms_service.update_menu(db, menu_id, payload)
 
 
-@router.delete("/{menu_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_menu(
-    menu_id: int, db: Session = Depends(get_db), _user=Depends(require("cms.menu.manage"))
-) -> Response:
-    cms_service.deactivate_menu(db, menu_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+@router.patch("/items/{item_id}", response_model=MenuItemRead)
+def update_menu_item(
+    item_id: int,
+    payload: MenuItemUpdate,
+    db: Session = Depends(get_db),
+    _user=Depends(require("cms.menu.manage")),
+) -> MenuItem:
+    """Menu items are seeded, not staff-created — this can only relabel an
+    item's translations or flip is_active to hide it."""
+    return cms_service.update_menu_item(db, item_id, payload)
 
 
-@router.post(
-    "/{menu_id}/items", response_model=MenuItemRead, status_code=status.HTTP_201_CREATED
-)
+@router.post("/{menu_id}/items", response_model=MenuItemRead, status_code=status.HTTP_201_CREATED)
 def create_menu_item(
     menu_id: int,
     payload: MenuItemCreate,
@@ -79,19 +71,9 @@ def create_menu_item(
     return cms_service.create_menu_item(db, menu_id, payload)
 
 
-@router.patch("/items/{item_id}", response_model=MenuItemRead)
-def update_menu_item(
-    item_id: int,
-    payload: MenuItemUpdate,
-    db: Session = Depends(get_db),
-    _user=Depends(require("cms.menu.manage")),
-) -> MenuItem:
-    return cms_service.update_menu_item(db, item_id, payload)
-
-
-@router.delete("/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
 def delete_menu_item(
     item_id: int, db: Session = Depends(get_db), _user=Depends(require("cms.menu.manage"))
-) -> Response:
-    cms_service.deactivate_menu_item(db, item_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+) -> None:
+    """Removes the entry and anything nested under it."""
+    cms_service.delete_menu_item(db, item_id)

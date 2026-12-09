@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { useQueryClient } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
 import { useForm } from "react-hook-form"
+import { useState } from "react"
 import { toast } from "sonner"
 import { z } from "zod"
 
@@ -16,21 +17,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import {
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
+import { Form } from "@/components/ui/form"
+import { MediaPicker } from "@/components/media/media-picker"
 import { TranslationNameFields } from "@/components/translations-fields"
 import { brandsApi } from "@/lib/api/endpoints"
-import { applyFieldErrors, isApiError } from "@/lib/api/errors"
 import { getErrorMessage } from "@/lib/api/error-message"
 import {
   fromNameTranslationForm,
@@ -43,9 +33,6 @@ function useBrandSchema() {
   const c = useTranslations("catalog")
   return z
     .object({
-      code: z.string().min(1, c("validation.codeRequired")),
-      sort_order: z.coerce.number().int(),
-      is_active: z.boolean(),
       translations: z.object({
         ar: z.object({ name: z.string(), slug: z.string() }),
         en: z.object({ name: z.string(), slug: z.string() }),
@@ -60,7 +47,6 @@ function useBrandSchema() {
 }
 
 type FormValues = z.infer<ReturnType<typeof useBrandSchema>>
-const FIELD_NAMES = ["code", "sort_order", "is_active"] as const
 
 export function BrandFormDialog({
   brand,
@@ -74,17 +60,19 @@ export function BrandFormDialog({
 }) {
   const t = useTranslations("brands")
   const c = useTranslations("common")
-  const cat = useTranslations("catalog")
   const schema = useBrandSchema()
   const queryClient = useQueryClient()
   const isEdit = !!brand
 
+  // The logo sits outside the zod schema: it is set by uploading, not typing.
+  const [logoMediaId, setLogoMediaId] = useState<number | null>(
+    brand?.logo_media_id ?? null
+  )
+  const [logoKey, setLogoKey] = useState<string | null>(brand?.logo_key ?? null)
+
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      code: brand?.code ?? "",
-      sort_order: brand?.sort_order ?? 0,
-      is_active: brand?.is_active ?? true,
       translations: toNameTranslationForm(brand?.translations),
     },
   })
@@ -94,30 +82,18 @@ export function BrandFormDialog({
     try {
       if (isEdit) {
         await brandsApi.update(brand.id, {
-          code: values.code,
-          sort_order: values.sort_order,
-          is_active: values.is_active,
+          logo_media_id: logoMediaId,
           translations,
         })
       } else {
-        await brandsApi.create({
-          code: values.code,
-          sort_order: values.sort_order,
-          is_active: values.is_active,
-          translations,
-        })
+        await brandsApi.create({ logo_media_id: logoMediaId, translations })
       }
       await queryClient.invalidateQueries({ queryKey: queryKeys.brands.all })
       toast.success(isEdit ? t("updated") : t("created"))
       onOpenChange(false)
     } catch (error) {
-      if (isApiError(error) && error.isValidation) {
-        const unmatched = applyFieldErrors(error, form.setError, FIELD_NAMES)
-        if (unmatched.length > 0) {
-          toast.error(unmatched.map((f) => f.message).join(" "))
-        }
-        return
-      }
+      // The name fields are all this form has and zod already guards them, so
+      // there is no control left for a server field error to land on.
       toast.error(getErrorMessage(error, c("unknownError")))
     }
   }
@@ -136,57 +112,17 @@ export function BrandFormDialog({
             className="flex flex-col gap-4"
             noValidate
           >
-            <TranslationNameFields control={form.control} showSlug />
+            <TranslationNameFields control={form.control} />
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="code"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{cat("fields.code")}</FormLabel>
-                    <FormControl>
-                      <Input dir="ltr" disabled={isEdit} {...field} />
-                    </FormControl>
-                    {!isEdit && (
-                      <FormDescription>{cat("hints.code")}</FormDescription>
-                    )}
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="sort_order"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{cat("fields.sortOrder")}</FormLabel>
-                    <FormControl>
-                      <Input type="number" dir="ltr" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-
-            <FormField
-              control={form.control}
-              name="is_active"
-              render={({ field }) => (
-                <FormItem>
-                  <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
-                    <Label htmlFor="brand-active">{cat("fields.isActive")}</Label>
-                    <FormControl>
-                      <Switch
-                        id="brand-active"
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                  </div>
-                </FormItem>
-              )}
+            <MediaPicker
+              value={logoMediaId}
+              storageKey={logoKey}
+              onChange={(mediaId, storageKey) => {
+                setLogoMediaId(mediaId)
+                setLogoKey(storageKey)
+              }}
+              label={t("fields.logo")}
+              hint={t("fields.logoHint")}
             />
 
             <DialogFooter>

@@ -1,12 +1,20 @@
 {
   "app": {
-    "name": "GRC",
+    "name": "GR8",
     "tagline": "الزي السعودي التقليدي، بحرفية تليق بك"
   },
   "topbar": {
-    "promo": "شحن مجاني للطلبات فوق 200 ريال",
+    "promo": "شحن مجاني للطلبات فوق {amount} دينار",
     "switchTo": "English",
     "switchToAria": "تغيير اللغة إلى الإنجليزية"
+  },
+  "currency": {
+    "menu": "العملة",
+    "search": "ابحث عن عملة",
+    "none": "لا توجد عملة مطابقة",
+    "note": "الأسعار محوّلة بسعر صرف اليوم للاسترشاد فقط. الدفع دائماً بالدينار الكويتي (KWD).",
+    "approx": "حوالي {amount}",
+    "chargedInKwd": "سيتم الدفع بالدينار الكويتي"
   },
   "header": {
     "searchPlaceholder": "ابحث عن ثوب، شماغ، مقاس…",
@@ -19,7 +27,9 @@
     "closeMenu": "إغلاق القائمة",
     "allCategories": "كل الأقسام",
     "viewAll": "عرض الكل",
-    "home": "الرئيسية"
+    "home": "الرئيسية",
+    "brands": "الماركات",
+    "offers": "العروض"
   },
   "nav": {
     "shop": "التسوق",
@@ -30,29 +40,40 @@
   },
   "home": {
     "shopByCategory": "تسوق حسب القسم",
-    "shopByCategoryIntro": "سبعة أقسام، من ثياب كل يوم إلى بشوت المناسبات.",
+    "shopByCategoryIntro": "من ثياب كل يوم إلى بشوت المناسبات.",
     "previousSlide": "الشريحة السابقة",
     "nextSlide": "الشريحة التالية",
-    "goToSlide": "الانتقال إلى الشريحة {number}"
+    "goToSlide": "الانتقال إلى الشريحة {number}",
+    "shopByBrand": "تسوق حسب الماركة",
+    "shopByBrandIntro": "الماركات التي نقدمها، وكل ما تنتجه.",
+    "brandProductCount": "{count, plural, zero {# منتج} one {منتج واحد} two {منتجان} few {# منتجات} many {# منتجًا} other {# منتج}}"
   },
   "usp": {
-    "shippingTitle": "شحن مجاني فوق 200 ريال",
-    "shippingBody": "التوصيل داخل المملكة خلال 2–4 أيام عمل",
+    "shippingTitle": "شحن مجاني فوق {amount} دينار",
+    "shippingBody": "توصيل إلى جميع مناطق الكويت خلال 2–4 أيام عمل",
     "returnsTitle": "إرجاع خلال 14 يومًا",
     "returnsBody": "أرجع المنتج في الفرع أو اطلب استلامًا مجانيًا",
     "paymentTitle": "دفع آمن",
-    "paymentBody": "مدى، فيزا، ماستركارد، Apple Pay وتمارا"
+    "paymentBody": "كي نت، فيزا، ماستركارد وApple Pay"
   },
   "footer": {
     "newsletterTitle": "انضم إلى القائمة",
     "newsletterBody": "وصل حديثًا والعروض الموسمية، مرة أو مرتين شهريًا.",
     "emailPlaceholder": "بريدك الإلكتروني",
     "subscribe": "اشترك",
+    "newsletterSending": "جاري الإضافة…",
+    "newsletterThanks": "تم تسجيلك في القائمة — شكراً لك.",
+    "newsletterError": "تعذّرت إضافة هذا العنوان. حاول مرة أخرى.",
     "followUs": "تابعنا",
-    "crNumber": "س.ت 1010XXXXXX",
-    "vatNumber": "الرقم الضريبي 3000XXXXXXXXXX",
-    "rights": "© {year} GRC. جميع الحقوق محفوظة.",
-    "paymentMethods": "وسائل الدفع المقبولة"
+    "contactTitle": "تواصل معنا",
+    "chatOnWhatsapp": "تحدث معنا عبر واتساب",
+    "rights": "© {year} GR8. جميع الحقوق محفوظة.",
+    "designedBy": "بدعم من",
+    "paymentMethods": "وسائل الدفع المقبولة",
+    "linksTitle": "معلومات",
+    "crNumber": "السجل التجاري",
+    "vatNumber": "الرقم الضريبي",
+    "brandBlurb": "ثياب وأزياء رجالية تقليدية، مصممة للكويت والخليج."
   },
   "product": {
     "discount": "−{percent}%",
@@ -99,14 +120,22 @@
     "reviews": "التقييمات",
     "relatedTitle": "قد يعجبك أيضًا",
     "sizeGuide": "دليل المقاسات",
+    "sizeGuideClose": "إغلاق دليل المقاسات",
+    "sizeGuideAlt": "طريقة قياس الثوب: عرض الصدر، والطول من الكتف إلى القدم",
+    "sizeGuideChest": "الصدر",
+    "sizeGuideChestHow": "قِس عرض الصدر بشكل مستقيم من أسفل الإبط إلى أسفل الإبط الآخر.",
+    "sizeGuideLength": "الطول (من الكتف إلى القدم)",
+    "sizeGuideLengthHow": "قِس من أعلى الكتف مباشرة إلى القدم وأنت واقف باستقامة.",
+    "sizeLength": "الطول: {value} سم",
+    "sizeWidth": "العرض: {value} سم",
     "shareLabel": "مشاركة",
-    "vatIncluded": "شامل الضريبة",
     "outOfStockTitle": "نفدت الكمية",
     "outOfStockBody": "هذا التركيب غير متوفر حاليًا. جرّب لونًا أو مقاسًا آخر.",
     "galleryPrevious": "الصورة السابقة",
     "galleryNext": "الصورة التالية",
     "galleryThumb": "عرض الصورة {number}",
-    "shippingBody": "توصيل مجاني للطلبات فوق 200 ريال، خلال 2–4 أيام عمل داخل المملكة. الإرجاع متاح خلال 14 يومًا، من الفرع أو باستلام مجاني."
+    "shippingBody": "توصيل مجاني للطلبات فوق {amount} دينار، خلال 2–4 أيام عمل داخل الكويت. الإرجاع متاح خلال 14 يومًا، من الفرع أو باستلام مجاني.",
+    "outOfStockOption": "نفد المخزون"
   },
   "reviews": {
     "title": "تقييمات العملاء",
@@ -127,7 +156,6 @@
     "discount": "الخصم",
     "shipping": "الشحن",
     "shippingFree": "مجاني",
-    "tax": "شامل ضريبة القيمة المضافة",
     "total": "الإجمالي",
     "checkout": "إتمام الشراء",
     "continueShopping": "متابعة التسوق",
@@ -135,8 +163,8 @@
     "couponApply": "تطبيق",
     "couponInvalid": "هذا الكود غير صالح.",
     "couponRemove": "إزالة الكود",
-    "freeShippingRemaining": "أضف {amount} للحصول على شحن مجاني",
-    "freeShippingReached": "طلبك يُشحن مجانًا",
+    "freeShippingRemaining": "تسوّق بقيمة {amount} إضافية لتحصل على توصيل مجاني",
+    "freeShippingReached": "رائع! طلبك يحصل على توصيل مجاني",
     "maxQuantity": "المتوفر {count} فقط",
     "lineSoldOut": "نفدت الكمية — احذفه للمتابعة"
   },
@@ -147,24 +175,12 @@
     "stepAddress": "عنوان التوصيل",
     "stepShipping": "طريقة الشحن",
     "stepPayment": "الدفع",
-    "guestOrLogin": "أتمم الشراء كزائر، أو سجّل الدخول لتجربة أسرع.",
-    "continueAsGuest": "المتابعة كزائر",
     "signIn": "تسجيل الدخول",
     "email": "البريد الإلكتروني",
     "fullName": "الاسم الكامل",
     "phone": "رقم الجوال",
-    "phoneHint": "05XXXXXXXX",
-    "shortAddress": "الرمز المختصر للعنوان الوطني",
-    "shortAddressHint": "8 خانات، مثال RRRD2929 — يملأ بقية الحقول تلقائيًا",
-    "buildingNumber": "رقم المبنى",
-    "street": "الشارع",
-    "district": "الحي",
-    "region": "المنطقة",
-    "city": "المدينة",
-    "postalCode": "الرمز البريدي",
-    "additionalNumber": "الرقم الإضافي",
-    "selectRegion": "اختر المنطقة",
-    "selectCity": "اختر المدينة",
+    "phoneHint": "رقم كويتي، مثال 5123 4567",
+    "street": "شارع",
     "useThisAddress": "استخدم هذا العنوان",
     "savedAddresses": "العناوين المحفوظة",
     "newAddress": "استخدام عنوان جديد",
@@ -179,10 +195,27 @@
     "editStep": "تعديل",
     "required": "هذا الحقل مطلوب",
     "invalidEmail": "أدخل بريدًا إلكترونيًا صحيحًا",
-    "invalidPhone": "أدخل رقم جوال سعودي صحيح",
-    "invalidShortAddress": "أدخل 4 أحرف يتبعها 4 أرقام",
+    "invalidPhone": "أدخل رقم هاتف كويتي صحيح",
     "paymentFailed": "فشلت عملية الدفع. لم يُخصم أي مبلغ.",
-    "tryAgain": "حاول مرة أخرى"
+    "tryAgain": "حاول مرة أخرى",
+    "stockChanged": "بقي {count} فقط من {name}. عدّل الكمية في السلة ثم أعد المحاولة.",
+    "stockGone": "نفد مخزون {name} أثناء إتمام الطلب. احذفه من السلة للمتابعة.",
+    "governorate": "المحافظة",
+    "selectGovernorate": "اختر المحافظة",
+    "area": "المنطقة",
+    "selectArea": "اختر المنطقة",
+    "block": "قطعة",
+    "building": "منزل / مبنى",
+    "extraDirections": "الدور أو الشقة أو وصف الموقع",
+    "extraDirectionsHint": "أي تفاصيل تساعد المندوب على الوصول",
+    "payNow": "ادفع الآن",
+    "country": "الدولة",
+    "city": "المدينة",
+    "district": "الحي / المنطقة",
+    "blockOptional": "القطعة",
+    "phoneHintIntl": "أدخل رمز الدولة، مثل ‎+966 50 123 4567",
+    "noPaymentMethod": "الدفع الإلكتروني غير متاح حاليًا، لذا لا يمكن إتمام الطلب. يرجى المحاولة بعد قليل.",
+    "guestEmailHint": "سنرسل تأكيد الطلب إلى هذا البريد."
   },
   "confirmation": {
     "title": "شكرًا لك — تم تأكيد طلبك",
@@ -190,7 +223,12 @@
     "orderNumber": "رقم الطلب",
     "trackOrder": "تتبع طلبك",
     "continueShopping": "متابعة التسوق",
-    "deliveryTo": "التوصيل إلى"
+    "deliveryTo": "التوصيل إلى",
+    "bodyPaid": "تم الدفع بنجاح. رقم طلبك هو {orderNumber}.",
+    "pendingTitle": "جارٍ تأكيد عملية الدفع",
+    "pendingBody": "يستغرق ذلك عادةً لحظات. سيتم تحديث طلبك في حسابك فور تأكيد البنك. يرجى عدم الدفع مرة أخرى.",
+    "reviewTitle": "تم استلام دفعتك",
+    "reviewBody": "وصلت دفعتك بعد انتهاء صلاحية هذا الطلب. سيتواصل معك فريقنا قريبًا لإتمام الطلب أو رد المبلغ."
   },
   "account": {
     "title": "حسابي",
@@ -232,7 +270,18 @@
     "deleteAddress": "حذف",
     "defaultAddress": "الافتراضي",
     "setDefault": "تعيين كافتراضي",
-    "notSignedIn": "سجّل الدخول لعرض هذه الصفحة."
+    "notSignedIn": "سجّل الدخول لعرض هذه الصفحة.",
+    "loginRequired": "سجل الدخول للمتابعة",
+    "loginForWishlist": "احفظ القطع في المفضلة واعثر عليها من أي جهاز.",
+    "loginForCheckout": "سجّل الدخول لتتبع طلبك وإتمام الشراء أسرع، أو تابع كضيف.",
+    "addToWishlist": "أضف إلى المفضلة",
+    "removeFromWishlist": "إزالة من المفضلة",
+    "passwordTooShort": "استخدم 8 أحرف على الأقل",
+    "emailTaken": "يوجد حساب بهذا البريد بالفعل",
+    "badCredentials": "البريد أو كلمة المرور غير صحيحة",
+    "submitting": "انتظر قليلاً…",
+    "continueAsGuest": "المتابعة كضيف",
+    "or": "أو"
   },
   "orders": {
     "orderNumber": "الطلب {number}",
@@ -265,13 +314,26 @@
     "call": "اتصل",
     "empty": "لا توجد فروع في هذه المدينة."
   },
+  "contact": {
+    "name": "الاسم",
+    "email": "البريد الإلكتروني",
+    "phone": "رقم الهاتف",
+    "subject": "الموضوع",
+    "message": "الرسالة",
+    "optional": "اختياري",
+    "send": "إرسال الرسالة",
+    "sending": "جارٍ الإرسال…",
+    "sentTitle": "تم إرسال رسالتك",
+    "sentBody": "شكرًا لتواصلك معنا — سنرد عليك في أقرب وقت ممكن.",
+    "messageTooShort": "يرجى كتابة بضع كلمات على الأقل حتى نتمكن من مساعدتك.",
+    "unreachable": "تعذّر إرسال رسالتك. حاول مرة أخرى بعد قليل."
+  },
   "common": {
     "loading": "جارٍ التحميل…",
     "retry": "إعادة المحاولة",
     "loadMore": "عرض المزيد",
     "close": "إغلاق",
-    "currency": "ر.س",
-    "vatIncluded": "شامل الضريبة",
+    "currency": "د.ك",
     "optional": "اختياري",
     "notFoundTitle": "الصفحة غير موجودة",
     "notFoundBody": "الصفحة التي تبحث عنها غير موجودة أو تم نقلها.",
@@ -279,5 +341,11 @@
     "errorTitle": "حدث خطأ ما",
     "errorBody": "تعذّر تحميل هذه الصفحة. حاول مرة أخرى.",
     "updatedOn": "آخر تحديث {date}"
+  },
+  "brands": {
+    "title": "العلامات التجارية",
+    "intro": "العلامات التي نقدمها، وما تشتهر به كل منها.",
+    "empty": "لا توجد علامات تجارية بمنتجات بعد.",
+    "productCount": "{count, plural, zero {# منتج} one {منتج واحد} two {منتجان} few {# منتجات} many {# منتجًا} other {# منتج}}"
   }
 }

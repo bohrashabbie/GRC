@@ -18,6 +18,21 @@ export type CursorPage<T> = {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Deletion                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Returned by every DELETE. The backend removes the row when nothing
+ * references it and deactivates it when something does, so the caller has to
+ * read `mode` to know which happened rather than assume the row is gone.
+ * `blockers` maps what held the reference ("products") to how many rows did.
+ */
+export type DeletionResult = {
+  mode: "deleted" | "deactivated"
+  blockers: Record<string, number>
+}
+
+/* -------------------------------------------------------------------------- */
 /* Auth                                                                        */
 /* -------------------------------------------------------------------------- */
 
@@ -213,6 +228,8 @@ export type BrandOut = {
   id: number
   code: string
   logo_media_id: number | null
+  /** Storage key for the logo, resolved by the API. */
+  logo_key?: string | null
   sort_order: number
   is_active: boolean
   created_at: string
@@ -220,7 +237,8 @@ export type BrandOut = {
 }
 
 export type BrandCreate = {
-  code: string
+  /** Omitted by the admin — the API derives a unique code from the name. */
+  code?: string | null
   logo_media_id?: number | null
   sort_order?: number
   is_active?: boolean
@@ -247,8 +265,11 @@ export type CategoryOut = {
   depth: number
   code: string
   image_media_id: number | null
+  /** Resolved storage key for image_media_id, so a preview needs no extra fetch. */
+  image_key: string | null
   sort_order: number
   show_in_menu: boolean
+  show_on_home: boolean
   is_active: boolean
   created_at: string
   translations: SeoTranslationOut[]
@@ -261,6 +282,7 @@ export type CategoryTreeNode = {
   depth: number
   sort_order: number
   show_in_menu: boolean
+  show_on_home: boolean
   is_active: boolean
   translations: SeoTranslationOut[]
   children: CategoryTreeNode[]
@@ -269,7 +291,10 @@ export type CategoryTreeNode = {
 export type CategoryCreate = {
   parent_id?: number | null
   dimension: string
-  code: string
+  /** One of the circles in the storefront home page's category row. */
+  show_on_home?: boolean
+  /** Omitted by the admin — the API derives an ltree-safe label from the name. */
+  code?: string | null
   image_media_id?: number | null
   sort_order?: number
   show_in_menu?: boolean
@@ -284,6 +309,7 @@ export type CategoryUpdate = {
   image_media_id?: number | null
   sort_order?: number | null
   show_in_menu?: boolean | null
+  show_on_home?: boolean | null
   is_active?: boolean | null
   translations?: SeoTranslationIn[] | null
 }
@@ -302,9 +328,86 @@ export type OptionOut = {
   translations: LabelTranslationOut[]
 }
 
-export type OptionCreate = {
+export type LocationTypeOut = {
+  id: number
   code: string
-  input_type: string
+  sort_order: number
+  is_active: boolean
+  created_at: string
+  translations: LabelTranslationOut[]
+  /** Places of this type — shown before anyone tries to delete it. */
+  location_count: number
+}
+
+export type LocationTypeCreate = {
+  /** Omitted by the admin — the API derives it from the label. */
+  code?: string | null
+  sort_order?: number
+  is_active?: boolean
+  translations: LabelTranslationIn[]
+}
+
+export type LocationTypeUpdate = {
+  sort_order?: number | null
+  is_active?: boolean | null
+  translations?: LabelTranslationIn[] | null
+}
+
+export type CategoryTypeOut = {
+  id: number
+  code: string
+  sort_order: number
+  is_active: boolean
+  created_at: string
+  translations: LabelTranslationOut[]
+  /** Categories filed under this type — shown before anyone tries to delete. */
+  category_count: number
+}
+
+export type CategoryTypeCreate = {
+  /** Omitted by the admin — the API derives it from the label. */
+  code?: string | null
+  sort_order?: number
+  is_active?: boolean
+  translations: LabelTranslationIn[]
+}
+
+export type CategoryTypeUpdate = {
+  sort_order?: number | null
+  is_active?: boolean | null
+  translations?: LabelTranslationIn[] | null
+}
+
+export type ProductTypeOut = {
+  id: number
+  code: string
+  sort_order: number
+  is_active: boolean
+  created_at: string
+  translations: LabelTranslationOut[]
+  /** Products carrying this type — shown so "in use" is visible before delete. */
+  product_count: number
+}
+
+export type ProductTypeCreate = {
+  /** Omitted by the admin — the API derives it from the label. */
+  code?: string | null
+  sort_order?: number
+  is_active?: boolean
+  translations: LabelTranslationIn[]
+}
+
+export type ProductTypeUpdate = {
+  sort_order?: number | null
+  is_active?: boolean | null
+  translations?: LabelTranslationIn[] | null
+}
+
+export type OptionCreate = {
+  /** Omitted by the admin — the API derives it from the label. */
+  code?: string | null
+  /** Omitted too: colours are drawn as swatches, everything else as buttons. */
+  input_type?: string | null
   is_filterable?: boolean
   sort_order?: number
   translations: LabelTranslationIn[]
@@ -324,6 +427,9 @@ export type OptionValueOut = {
   code: string
   hex_color: string | null
   swatch_media_id: number | null
+  length_cm: number | null
+  width_cm: number | null
+  tag: string | null
   sort_order: number
   created_at: string
   translations: LabelTranslationOut[]
@@ -331,9 +437,14 @@ export type OptionValueOut = {
 
 export type OptionValueCreate = {
   option_id: number
-  code: string
+  /** Omitted by the admin — the API derives it from the label. */
+  code?: string | null
   hex_color?: string | null
   swatch_media_id?: number | null
+  length_cm?: number | null
+  width_cm?: number | null
+  /** Short badge shown on the swatch, e.g. "New". */
+  tag?: string | null
   sort_order?: number
   translations: LabelTranslationIn[]
 }
@@ -341,6 +452,9 @@ export type OptionValueCreate = {
 export type OptionValueUpdate = {
   hex_color?: string | null
   swatch_media_id?: number | null
+  length_cm?: number | null
+  width_cm?: number | null
+  tag?: string | null
   sort_order?: number | null
   translations?: LabelTranslationIn[] | null
 }
@@ -386,7 +500,7 @@ export type ProductMediaItemOut = ProductMediaOut & {
 /* Products & variants                                                         */
 /* -------------------------------------------------------------------------- */
 
-/** Money is NUMERIC(12,2) SAR and arrives as a string — never parsed to float
+/** Money is NUMERIC(12,3) KWD and arrives as a string — never parsed to float
  * for display or arithmetic here; the backend owns all money maths. */
 export type ProductOut = {
   id: number
@@ -399,13 +513,23 @@ export type ProductOut = {
   is_featured: boolean
   is_best_seller: boolean
   is_on_offer: boolean
+  /** False means always purchasable and the stock number is ignored. */
+  track_inventory: boolean
   rating_avg: string | null
   rating_count: number
   published_at: string | null
   created_at: string
   translations: ProductTranslationOut[]
   category_ids: number[]
+  /** Summed across active variants. Null on responses that do not compute it. */
+  stock_quantity: number | null
+  /** Worst-of across active variants, so one sold-out size shows on the row. */
+  stock_state: StockState | null
+  /** Storage key of the primary gallery image, for the list thumbnail. */
+  primary_image_key: string | null
 }
+
+export type StockState = "in_stock" | "low_stock" | "out_of_stock"
 
 export type ProductCreate = {
   brand_id?: number | null
@@ -414,6 +538,7 @@ export type ProductCreate = {
   tax_class?: string
   is_featured?: boolean
   is_best_seller?: boolean
+  track_inventory?: boolean
   category_ids?: number[]
   translations: ProductTranslationIn[]
 }
@@ -425,6 +550,7 @@ export type ProductUpdate = {
   tax_class?: string | null
   is_featured?: boolean | null
   is_best_seller?: boolean | null
+  track_inventory?: boolean | null
   category_ids?: number[] | null
   translations?: ProductTranslationIn[] | null
 }
@@ -456,6 +582,8 @@ export type VariantOut = {
   discontinued_at: string | null
   created_at: string
   option_value_ids: number[]
+  /** The one stock number, resolved from the default online location. */
+  stock_quantity: number
 }
 
 export type VariantUpdate = {
@@ -464,12 +592,22 @@ export type VariantUpdate = {
   low_stock_threshold?: number | null
   position?: number | null
   is_active?: boolean | null
+  stock_quantity?: number | null
+}
+
+/** Every variant's quantity in one request, so a product form save is one
+ *  transaction rather than a row-at-a-time trickle. */
+export type ProductStockUpdate = {
+  items: { variant_id: number; stock_quantity: number }[]
 }
 
 export type VariantPriceUpdate = {
   price?: string | null
   compare_at_price?: string | null
   cost_price?: string | null
+  /** Other variants of the product that take the same price and offer
+   *  (not the cost price) in the same save. */
+  apply_to_variant_ids?: number[]
 }
 
 export type VariantCombinationIn = {
@@ -505,7 +643,8 @@ export type LocationOut = {
 }
 
 export type LocationCreate = {
-  code: string
+  /** Omitted by the admin — the API derives it from the English name. */
+  code?: string | null
   type: string
   name_ar: string
   name_en: string
@@ -515,127 +654,12 @@ export type LocationCreate = {
 }
 
 export type LocationUpdate = {
+  type?: string | null
   name_ar?: string | null
   name_en?: string | null
   is_sellable_online?: boolean | null
   fulfilment_priority?: number | null
   is_active?: boolean | null
-}
-
-/* -------------------------------------------------------------------------- */
-/* Inventory — stock                                                           */
-/* -------------------------------------------------------------------------- */
-
-export type StockLevelOut = {
-  variant_id: number
-  location_id: number
-  on_hand: number
-  reserved: number
-  incoming: number
-  safety_stock: number
-  available: number
-  updated_at: string
-}
-
-export type StockAdjustRequest = {
-  variant_id: number
-  location_id: number
-  qty_delta: number
-  note: string
-}
-
-export type StockMovementOut = {
-  id: number
-  variant_id: number
-  location_id: number
-  qty_delta: number
-  reason: string
-  ref_type: string | null
-  ref_id: number | null
-  unit_cost: string | null
-  balance_after: number | null
-  actor_user_id: number | null
-  note: string | null
-  created_at: string
-}
-
-/* -------------------------------------------------------------------------- */
-/* Inventory — transfers                                                       */
-/* -------------------------------------------------------------------------- */
-
-export type TransferItemOut = {
-  id: number
-  variant_id: number
-  qty_requested: number
-  qty_dispatched: number
-  qty_received: number
-}
-
-export type TransferOut = {
-  id: number
-  transfer_number: string
-  from_location_id: number
-  to_location_id: number
-  status: string
-  created_by_user_id: number
-  dispatched_at: string | null
-  received_at: string | null
-  note: string | null
-  created_at: string
-  items: TransferItemOut[]
-}
-
-export type TransferCreate = {
-  from_location_id: number
-  to_location_id: number
-  note?: string | null
-  items: { variant_id: number; qty_requested: number }[]
-}
-
-export type TransferDispatchRequest = {
-  items?: { item_id: number; qty_dispatched?: number | null }[]
-}
-
-export type TransferReceiveRequest = {
-  items: { item_id: number; qty_received: number }[]
-}
-
-/* -------------------------------------------------------------------------- */
-/* Inventory — stock counts                                                    */
-/* -------------------------------------------------------------------------- */
-
-export type StockCountItemOut = {
-  id: number
-  variant_id: number
-  system_qty: number
-  counted_qty: number | null
-  variance: number | null
-  counted_by_user_id: number | null
-  counted_at: string | null
-}
-
-export type StockCountOut = {
-  id: number
-  count_number: string
-  location_id: number
-  scope: string
-  status: string
-  started_by_user_id: number
-  approved_by_user_id: number | null
-  started_at: string
-  applied_at: string | null
-  items: StockCountItemOut[]
-}
-
-export type StockCountCreate = {
-  location_id: number
-  scope: string
-  scope_filter?: Record<string, unknown> | null
-  variant_ids: number[]
-}
-
-export type StockCountRecordRequest = {
-  items: { item_id: number; counted_qty: number }[]
 }
 
 /* -------------------------------------------------------------------------- */
@@ -659,7 +683,8 @@ export type SupplierOut = {
 }
 
 export type SupplierCreate = {
-  code: string
+  /** Omitted by the admin — the API derives a unique code from the name. */
+  code?: string | null
   name: string
   contact_name?: string | null
   email?: string | null
@@ -672,7 +697,7 @@ export type SupplierCreate = {
   is_active?: boolean
 }
 
-export type SupplierUpdate = Omit<Partial<SupplierCreate>, "code" | "currency">
+export type SupplierUpdate = Omit<Partial<SupplierCreate>, "currency">
 
 /* -------------------------------------------------------------------------- */
 /* Purchasing — purchase orders & goods receipts                               */
@@ -691,6 +716,11 @@ export type PurchaseOrderOut = {
   id: number
   po_number: string
   supplier_id: number
+  /** Resolved by the API so a list reads as names, not ids. */
+  supplier_name: string | null
+  destination_name: string | null
+  /** How many receipts have been booked against this order. */
+  received_line_count: number
   destination_location_id: number
   status: string
   currency: string
@@ -731,6 +761,9 @@ export type GoodsReceiptOut = {
   id: number
   receipt_number: string
   purchase_order_id: number | null
+  po_number: string | null
+  location_name: string | null
+  supplier_name: string | null
   location_id: number
   supplier_invoice_number: string | null
   received_by_user_id: number
@@ -879,7 +912,27 @@ export type PaymentRefundOut = {
 /* Customers                                                                   */
 /* -------------------------------------------------------------------------- */
 
+/** The questions staff ask of the customer list. */
+export type CustomerSegment = "purchased" | "registered" | "pending" | "marketing"
+
+/** An address given to the storefront's "Join the list" box. */
+export type SubscriberOut = {
+  id: number
+  email: string
+  locale: string
+  source: string
+  /** Set once they opt out; the row stays either way. */
+  unsubscribed_at: string | null
+  created_at: string
+}
+
 export type CustomerOut = {
+  /** Orders that were not cancelled. Zero means registered, never bought. */
+  order_count: number
+  /** Orders still open — pending, confirmed or being processed. */
+  pending_order_count: number
+  total_spent: string
+  last_order_at: string | null
   id: number
   email: string | null
   phone_e164: string | null
@@ -939,6 +992,29 @@ export type CustomerAddressUpdate = Partial<
 >
 
 /* -------------------------------------------------------------------------- */
+/* Contact messages                                                            */
+/* -------------------------------------------------------------------------- */
+
+export type ContactMessageStatus = "new" | "read" | "closed"
+
+export type ContactMessageOut = {
+  id: number
+  name: string
+  email: string
+  phone: string | null
+  subject: string | null
+  message: string
+  locale: string
+  status: ContactMessageStatus
+  created_at: string
+  updated_at: string
+}
+
+export type ContactMessageUpdate = {
+  status: ContactMessageStatus
+}
+
+/* -------------------------------------------------------------------------- */
 /* System — settings & audit                                                   */
 /* -------------------------------------------------------------------------- */
 
@@ -994,11 +1070,7 @@ export type AuditListParams = {
 /* CMS — banners, menus, pages                                                 */
 /* -------------------------------------------------------------------------- */
 
-export type BannerPlacement =
-  | "home_hero"
-  | "home_promo"
-  | "category_top"
-  | "checkout_strip"
+export type BannerPlacement = "home_hero"
 
 export type BannerLinkType = "category" | "product" | "collection" | "url"
 
@@ -1017,6 +1089,9 @@ export type BannerOut = {
   placement: BannerPlacement
   media_desktop_id: number | null
   media_mobile_id: number | null
+  /** Resolved storage keys, so the edit form can show existing artwork. */
+  media_desktop_key: string | null
+  media_mobile_key: string | null
   link_type: BannerLinkType | null
   link_target_id: number | null
   link_url: string | null
@@ -1047,7 +1122,7 @@ export type BannerUpdate = Partial<Omit<BannerCreate, "translations">> & {
   translations?: BannerTranslationIn[] | null
 }
 
-export type MenuLinkType = "category" | "brand" | "collection" | "page" | "url"
+export type MenuLinkType = "category" | "product" | "page" | "url"
 
 export type MenuItemOut = {
   id: number
@@ -1063,19 +1138,27 @@ export type MenuItemOut = {
   translations: LabelTranslationOut[]
 }
 
+/** Menu items are seeded, not staff-created — only is_active and the label
+ * translations can be changed here. */
 export type MenuItemCreate = {
   parent_id?: number | null
   link_type: MenuLinkType
   link_target_id?: number | null
   link_url?: string | null
-  icon_media_id?: number | null
   badge_code?: string | null
   sort_order?: number
   is_active?: boolean
   translations: LabelTranslationIn[]
 }
 
-export type MenuItemUpdate = Partial<Omit<MenuItemCreate, "translations">> & {
+export type MenuItemUpdate = {
+  parent_id?: number | null
+  link_type?: MenuLinkType | null
+  link_target_id?: number | null
+  link_url?: string | null
+  badge_code?: string | null
+  sort_order?: number | null
+  is_active?: boolean | null
   translations?: LabelTranslationIn[] | null
 }
 
@@ -1086,8 +1169,7 @@ export type MenuOut = {
   items: MenuItemOut[]
 }
 
-export type MenuCreate = { code: string; is_active?: boolean }
-export type MenuUpdate = { code?: string | null; is_active?: boolean | null }
+export type MenuUpdate = { is_active?: boolean | null }
 
 export type PageStatus = "draft" | "published"
 export type PageTemplate = "default" | "full_width" | "contact"
@@ -1119,13 +1201,141 @@ export type PageOut = {
   translations: PageTranslationOut[]
 }
 
+/** Pages are seeded, not staff-created — code and template are fixed; only
+ * status and the translation text can be changed here. */
 export type PageCreate = {
   code: string
-  template?: PageTemplate
+  template?: string
   status?: PageStatus
   translations: PageTranslationIn[]
 }
 
-export type PageUpdate = Partial<Omit<PageCreate, "translations">> & {
+export type PageUpdate = {
+  status?: PageStatus | null
   translations?: PageTranslationIn[] | null
+}
+
+/* -------------------------------------------------------------------------- */
+/* Analytics                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export type AnalyticsRange = "7d" | "30d" | "90d" | "365d"
+
+export type KpiValue = {
+  value: string
+  previous: string
+  change_pct: number | null
+}
+
+export type SummaryOut = {
+  range_days: number
+  revenue: KpiValue
+  orders: KpiValue
+  avg_order_value: KpiValue
+  active_customers: KpiValue
+}
+
+export type TimeseriesPoint = {
+  date: string
+  orders_count: number
+  revenue: string
+}
+
+export type TimeseriesOut = {
+  points: TimeseriesPoint[]
+}
+
+export type StatusCount = {
+  status: string
+  count: number
+}
+
+export type StatusBreakdownOut = {
+  by_status: StatusCount[]
+  by_payment_status: StatusCount[]
+}
+
+export type TopProductOut = {
+  product_id: number
+  name: string
+  sku: string | null
+  units_sold: number
+  revenue: string
+}
+
+export type LowStockItemOut = {
+  variant_id: number
+  sku: string
+  product_name: string
+  on_hand: number
+  threshold: number
+}
+
+/* -------------------------------------------------------------------------- */
+/* Coupons                                                                     */
+/* -------------------------------------------------------------------------- */
+
+export type CouponDiscountType = "percent" | "fixed"
+
+export type CouponOut = {
+  id: number
+  code: string
+  discount_type: CouponDiscountType
+  /** Percent (0-100) when discount_type is "percent", else a KWD amount. */
+  value: string
+  min_subtotal: string | null
+  starts_at: string | null
+  ends_at: string | null
+  max_redemptions: number | null
+  times_redeemed: number
+  is_active: boolean
+  created_at: string
+}
+
+export type CouponCreate = {
+  code: string
+  discount_type: CouponDiscountType
+  value: string
+  min_subtotal?: string | null
+  starts_at?: string | null
+  ends_at?: string | null
+  max_redemptions?: number | null
+  is_active?: boolean
+}
+
+export type CouponUpdate = Partial<CouponCreate>
+
+/* Porter Express ----------------------------------------------------------- */
+
+export interface PorterShipment {
+  id: number
+  tracking_number: string | null
+  status: string
+  shipped_at: string | null
+  delivered_at: string | null
+}
+
+export interface PorterPreview {
+  enabled: boolean
+  shipment: PorterShipment | null
+  /** Only through Porter's API, and only before it is out for delivery. */
+  can_cancel?: boolean
+  /** Through Porter's API, when PORTER_PICKUP_* is not set on the server. */
+  pickup_missing?: boolean
+  is_kuwait?: boolean
+  services?: { code: string; name: string }[]
+  default_service?: string
+  areas?: { id: string; name: string }[]
+  suggested_area_id?: string | null
+  default_pieces?: number
+  default_weight?: string
+  default_description?: string
+}
+
+export interface PorterSendIn {
+  service_code: string
+  area_id: string
+  weight: string
+  pieces: number
+  description: string
 }

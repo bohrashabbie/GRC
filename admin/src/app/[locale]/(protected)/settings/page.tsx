@@ -5,16 +5,25 @@ import { useFormatter, useTranslations } from "next-intl"
 import { useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { Breadcrumbs } from "@/components/breadcrumbs"
 import { PageHeader } from "@/components/page-header"
 import { RequirePermission } from "@/components/permission/require-permission"
+import { ContactDetailsCard } from "@/components/settings/contact-details-card"
+import { RowActions } from "@/components/row-actions"
 import { RequireRoutePermission } from "@/components/permission/require-route-permission"
 import { SettingEditDialog } from "@/components/settings/setting-edit-dialog"
 import {
@@ -36,9 +45,11 @@ export default function SettingsPage() {
   )
 }
 
+const CONTACT_GROUP = "contact"
+
 function SettingsContent() {
   const t = useTranslations("settings")
-  const c = useTranslations("common")
+  const cm = useTranslations("common")
   const format = useFormatter()
   const [editing, setEditing] = useState<SettingOut | null>(null)
 
@@ -48,8 +59,11 @@ function SettingsContent() {
   })
 
   // Grouped by the backend's `group` column so related settings sit together.
+  // The contact group is left out: it has a proper form above rather than a
+  // row of raw JSON, and showing both invites editing the same key twice.
   const byGroup = new Map<string, SettingOut[]>()
   for (const setting of settingsQuery.data ?? []) {
+    if (setting.group === CONTACT_GROUP) continue
     const list = byGroup.get(setting.group) ?? []
     list.push(setting)
     byGroup.set(setting.group, list)
@@ -60,6 +74,8 @@ function SettingsContent() {
     <div className="flex flex-col gap-4">
       <Breadcrumbs items={[{ label: t("title") }]} />
       <PageHeader title={t("title")} description={t("description")} />
+
+      <ContactDetailsCard />
 
       {settingsQuery.isLoading && <ListLoadingSkeleton rows={5} />}
       {settingsQuery.isError && (
@@ -78,38 +94,46 @@ function SettingsContent() {
             <CardTitle>{humanizeStatus(group)}</CardTitle>
           </CardHeader>
           <CardContent>
-            <ul className="flex flex-col gap-2">
-              {byGroup.get(group)!.map((setting) => (
-                <li
-                  key={setting.key}
-                  className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3"
-                >
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <code className="text-xs font-medium text-foreground">
-                      {setting.key}
-                    </code>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {JSON.stringify(setting.value)}
-                    </span>
-                  </div>
-                  {setting.is_public && (
-                    <Badge variant="outline">{t("public")}</Badge>
-                  )}
-                  <span className="text-xs text-muted-foreground">
-                    {format.dateTime(new Date(setting.updated_at), "short")}
-                  </span>
-                  <RequirePermission permission={PERMISSIONS.settingsUpdate}>
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      onClick={() => setEditing(setting)}
-                    >
-                      {c("edit")}
-                    </Button>
-                  </RequirePermission>
-                </li>
-              ))}
-            </ul>
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{t("key")}</TableHead>
+                    <TableHead>{t("value")}</TableHead>
+                    <TableHead>{t("public")}</TableHead>
+                    <TableHead>{t("updatedAt")}</TableHead>
+                    <TableHead className="w-px">{cm("actions")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {byGroup.get(group)!.map((setting) => (
+                    <TableRow key={setting.key} className="even:bg-muted/30">
+                      <TableCell className="font-medium text-foreground">
+                        {setting.key}
+                      </TableCell>
+                      <TableCell className="max-w-md truncate text-muted-foreground">
+                        {JSON.stringify(setting.value)}
+                      </TableCell>
+                      <TableCell>
+                        {setting.is_public ? (
+                          <Badge variant="outline">{t("public")}</Badge>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {format.dateTime(new Date(setting.updated_at), "short")}
+                      </TableCell>
+                      <TableCell className="w-px whitespace-nowrap">
+                        <RequirePermission permission={PERMISSIONS.settingsUpdate}>
+                          <RowActions onEdit={() => setEditing(setting)} />
+                        </RequirePermission>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           </CardContent>
         </Card>
       ))}

@@ -1,12 +1,20 @@
 {
   "app": {
-    "name": "GRC",
+    "name": "GR8",
     "tagline": "Saudi traditional wear, made to be worn well"
   },
   "topbar": {
-    "promo": "Free shipping on orders over 200 SAR",
+    "promo": "Free shipping on orders over {amount} KWD",
     "switchTo": "العربية",
     "switchToAria": "Switch language to Arabic"
+  },
+  "currency": {
+    "menu": "Currency",
+    "search": "Search currencies",
+    "none": "No currency found",
+    "note": "Prices are converted at today's rate for reference. You always pay in Kuwaiti dinar (KWD).",
+    "approx": "About {amount}",
+    "chargedInKwd": "You will be charged in KWD"
   },
   "header": {
     "searchPlaceholder": "Search for a thobe, shemagh, size…",
@@ -19,7 +27,9 @@
     "closeMenu": "Close menu",
     "allCategories": "All categories",
     "viewAll": "View all",
-    "home": "Home"
+    "home": "Home",
+    "brands": "Brands",
+    "offers": "Offers"
   },
   "nav": {
     "shop": "Shop",
@@ -30,29 +40,40 @@
   },
   "home": {
     "shopByCategory": "Shop by category",
-    "shopByCategoryIntro": "Seven departments, from everyday thobes to occasion bisht.",
+    "shopByCategoryIntro": "From everyday thobes to occasion bisht.",
     "previousSlide": "Previous slide",
     "nextSlide": "Next slide",
-    "goToSlide": "Go to slide {number}"
+    "goToSlide": "Go to slide {number}",
+    "shopByBrand": "Shop by brand",
+    "shopByBrandIntro": "The houses we carry, and everything they make.",
+    "brandProductCount": "{count, plural, one {# product} other {# products}}"
   },
   "usp": {
-    "shippingTitle": "Free shipping over 200 SAR",
-    "shippingBody": "Delivered across the Kingdom in 2–4 working days",
+    "shippingTitle": "Free shipping over {amount} KWD",
+    "shippingBody": "Delivered across Kuwait in 2–4 working days",
     "returnsTitle": "14-day easy returns",
     "returnsBody": "Return in store or arrange a free pickup",
     "paymentTitle": "Secure payment",
-    "paymentBody": "Mada, Visa, Mastercard, Apple Pay and Tamara"
+    "paymentBody": "KNET, Visa, Mastercard and Apple Pay"
   },
   "footer": {
     "newsletterTitle": "Join the list",
     "newsletterBody": "New arrivals and seasonal offers, once or twice a month.",
     "emailPlaceholder": "Your email address",
     "subscribe": "Subscribe",
+    "newsletterSending": "Adding…",
+    "newsletterThanks": "You're on the list — thank you.",
+    "newsletterError": "We couldn't add that address. Please try again.",
     "followUs": "Follow us",
-    "crNumber": "CR 1010XXXXXX",
-    "vatNumber": "VAT 3000XXXXXXXXXX",
-    "rights": "© {year} GRC. All rights reserved.",
-    "paymentMethods": "Accepted payment methods"
+    "contactTitle": "Contact us",
+    "chatOnWhatsapp": "Chat with us on WhatsApp",
+    "rights": "© {year} GR8. All rights reserved.",
+    "designedBy": "Powered by",
+    "paymentMethods": "Accepted payment methods",
+    "linksTitle": "Information",
+    "crNumber": "CR",
+    "vatNumber": "VAT",
+    "brandBlurb": "Thobes and traditional menswear, tailored for Kuwait and the Gulf."
   },
   "product": {
     "discount": "−{percent}%",
@@ -99,14 +120,22 @@
     "reviews": "Reviews",
     "relatedTitle": "You may also like",
     "sizeGuide": "Size guide",
+    "sizeGuideClose": "Close size guide",
+    "sizeGuideAlt": "How to measure a thobe: chest across, and length from shoulder to toe",
+    "sizeGuideChest": "Chest",
+    "sizeGuideChestHow": "Measure straight across the chest, from one underarm to the other.",
+    "sizeGuideLength": "Length (shoulder to toe)",
+    "sizeGuideLengthHow": "Measure from the top of the shoulder straight down to the toe, standing upright.",
+    "sizeLength": "Length: {value} cm",
+    "sizeWidth": "Width: {value} cm",
     "shareLabel": "Share",
-    "vatIncluded": "VAT included",
     "outOfStockTitle": "Out of stock",
     "outOfStockBody": "This combination is sold out. Try another colour or size.",
     "galleryPrevious": "Previous image",
     "galleryNext": "Next image",
     "galleryThumb": "View image {number}",
-    "shippingBody": "Free delivery on orders over 200 SAR, 2–4 working days across the Kingdom. Returns accepted within 14 days, in store or by free pickup."
+    "shippingBody": "Free delivery on orders over {amount} KWD, 2–4 working days across Kuwait. Returns accepted within 14 days, in store or by free pickup.",
+    "outOfStockOption": "Out of stock"
   },
   "reviews": {
     "title": "Customer reviews",
@@ -127,7 +156,6 @@
     "discount": "Discount",
     "shipping": "Shipping",
     "shippingFree": "Free",
-    "tax": "VAT included",
     "total": "Total",
     "checkout": "Checkout",
     "continueShopping": "Continue shopping",
@@ -135,8 +163,8 @@
     "couponApply": "Apply",
     "couponInvalid": "That code isn't valid.",
     "couponRemove": "Remove coupon",
-    "freeShippingRemaining": "Add {amount} more for free shipping",
-    "freeShippingReached": "Your order ships free",
+    "freeShippingRemaining": "Shop {amount} more to get free delivery",
+    "freeShippingReached": "You've unlocked free delivery",
     "maxQuantity": "Only {count} available",
     "lineSoldOut": "Sold out — remove to continue"
   },
@@ -147,24 +175,12 @@
     "stepAddress": "Delivery address",
     "stepShipping": "Shipping method",
     "stepPayment": "Payment",
-    "guestOrLogin": "Checkout as guest, or sign in for a faster checkout.",
-    "continueAsGuest": "Continue as guest",
     "signIn": "Sign in",
     "email": "Email address",
     "fullName": "Full name",
     "phone": "Mobile number",
-    "phoneHint": "05XXXXXXXX",
-    "shortAddress": "National Address short code",
-    "shortAddressHint": "8 characters, e.g. RRRD2929 — fills the rest for you",
-    "buildingNumber": "Building number",
+    "phoneHint": "Kuwaiti mobile, e.g. 5123 4567",
     "street": "Street",
-    "district": "District",
-    "region": "Region",
-    "city": "City",
-    "postalCode": "Postal code",
-    "additionalNumber": "Additional number",
-    "selectRegion": "Select a region",
-    "selectCity": "Select a city",
     "useThisAddress": "Use this address",
     "savedAddresses": "Saved addresses",
     "newAddress": "Use a new address",
@@ -179,10 +195,27 @@
     "editStep": "Edit",
     "required": "This field is required",
     "invalidEmail": "Enter a valid email address",
-    "invalidPhone": "Enter a valid Saudi mobile number",
-    "invalidShortAddress": "Enter 4 letters followed by 4 digits",
+    "invalidPhone": "Enter a valid Kuwaiti mobile number",
     "paymentFailed": "Payment failed. No money has been taken.",
-    "tryAgain": "Try again"
+    "tryAgain": "Try again",
+    "stockChanged": "Only {count} left of {name}. Please adjust the quantity in your cart and try again.",
+    "stockGone": "{name} sold out while you were checking out. Please remove it from your cart to continue.",
+    "governorate": "Governorate",
+    "selectGovernorate": "Select a governorate",
+    "area": "Area",
+    "selectArea": "Select an area",
+    "block": "Block",
+    "building": "Building / House",
+    "extraDirections": "Floor, flat or directions",
+    "extraDirectionsHint": "Anything that helps the driver find you",
+    "payNow": "Pay now",
+    "country": "Country",
+    "city": "City",
+    "district": "District / area",
+    "blockOptional": "Block",
+    "phoneHintIntl": "Include the country code, e.g. +966 50 123 4567",
+    "noPaymentMethod": "Online payment is unavailable right now, so orders can't be placed. Please try again shortly.",
+    "guestEmailHint": "We'll send your order confirmation here."
   },
   "confirmation": {
     "title": "Thank you — your order is confirmed",
@@ -190,7 +223,12 @@
     "orderNumber": "Order number",
     "trackOrder": "Track your order",
     "continueShopping": "Continue shopping",
-    "deliveryTo": "Delivering to"
+    "deliveryTo": "Delivering to",
+    "bodyPaid": "Your payment was successful. Your order number is {orderNumber}.",
+    "pendingTitle": "We're confirming your payment",
+    "pendingBody": "This usually takes a moment. Your order will update in your account as soon as your bank confirms it. Please don't pay again.",
+    "reviewTitle": "We received your payment",
+    "reviewBody": "Your payment arrived after this order had expired. Our team will contact you shortly to complete it or refund you."
   },
   "account": {
     "title": "My account",
@@ -232,7 +270,18 @@
     "deleteAddress": "Delete",
     "defaultAddress": "Default",
     "setDefault": "Set as default",
-    "notSignedIn": "Sign in to see this page."
+    "notSignedIn": "Sign in to see this page.",
+    "loginRequired": "Sign in to continue",
+    "loginForWishlist": "Save pieces to your wishlist and find them on any device.",
+    "loginForCheckout": "Sign in to track your order and check out faster, or continue as a guest.",
+    "addToWishlist": "Save to wishlist",
+    "removeFromWishlist": "Remove from wishlist",
+    "passwordTooShort": "Use at least 8 characters",
+    "emailTaken": "An account with this email already exists",
+    "badCredentials": "Email or password is incorrect",
+    "submitting": "Please wait…",
+    "continueAsGuest": "Continue as guest",
+    "or": "or"
   },
   "orders": {
     "orderNumber": "Order {number}",
@@ -265,13 +314,26 @@
     "call": "Call",
     "empty": "No stores in that city."
   },
+  "contact": {
+    "name": "Name",
+    "email": "Email",
+    "phone": "Phone",
+    "subject": "Subject",
+    "message": "Message",
+    "optional": "optional",
+    "send": "Send message",
+    "sending": "Sending…",
+    "sentTitle": "Message sent",
+    "sentBody": "Thank you for reaching out — we'll get back to you as soon as possible.",
+    "messageTooShort": "Please write at least a few words so we can help.",
+    "unreachable": "We couldn't send your message. Please try again in a moment."
+  },
   "common": {
     "loading": "Loading…",
     "retry": "Try again",
     "loadMore": "Load more",
     "close": "Close",
-    "currency": "SAR",
-    "vatIncluded": "VAT included",
+    "currency": "KWD",
     "optional": "optional",
     "notFoundTitle": "Page not found",
     "notFoundBody": "The page you're looking for doesn't exist or has moved.",
@@ -279,5 +341,11 @@
     "errorTitle": "Something went wrong",
     "errorBody": "We couldn't load this page. Please try again.",
     "updatedOn": "Last updated {date}"
+  },
+  "brands": {
+    "title": "Brands",
+    "intro": "The houses we carry, and what each is known for.",
+    "empty": "No brands have products yet.",
+    "productCount": "{count, plural, one {# product} other {# products}}"
   }
 }

@@ -10,20 +10,25 @@
  * Nothing outside `src/mocks/` and `src/lib/shop-api.ts` may import this.
  * When the cart API lands, delete this file — the components do not change.
  *
- * Money is handled in integer halalas throughout so 0.1 + 0.2 never appears
+ * Money is handled in integer fils throughout so 0.1 + 0.2 never appears
  * in a total.
  */
 
-import type { AppliedCoupon, Cart, CartLine, CartTotals, LocaleCode } from "@/types/shop";
+import type {
+  AppliedCoupon,
+  Cart,
+  CartLine,
+  CartTotals,
+  LocaleCode,
+  ProductDetail,
+} from "@/types/shop";
 import { fixtureProductDetail } from "./catalog";
 import { img } from "./shared";
 
 const VAT_RATE = 0.15;
-const FREE_SHIPPING_THRESHOLD = 20_000; // 200.00 SAR in halalas
-const FLAT_SHIPPING = 2_500; // 25.00 SAR
 
-const toHalalas = (value: string) => Math.round(Number(value) * 100);
-const toMoney = (halalas: number) => (halalas / 100).toFixed(2);
+const toFils = (value: string) => Math.round(Number(value) * 1000);
+const toMoney = (fils: number) => (fils / 1000).toFixed(3);
 
 /** What the client persists — ids and quantities only, never prices. */
 export interface StoredLine {
@@ -34,7 +39,7 @@ export interface StoredLine {
 
 const COUPONS: Record<string, { type: "percent" | "fixed"; value: number; label: string }> = {
   GRC10: { type: "percent", value: 10, label: "GRC10 — 10%" },
-  WELCOME50: { type: "fixed", value: 5_000, label: "WELCOME50 — 50 SAR" },
+  WELCOME50: { type: "fixed", value: 50_000, label: "WELCOME50 — 50 KWD" },
 };
 
 export function fixtureValidateCoupon(code: string): boolean {
@@ -45,17 +50,30 @@ export function fixtureValidateCoupon(code: string): boolean {
  * Rebuilds the whole cart from stored ids. Prices are always re-read from the
  * catalogue rather than trusted from client storage — the same reason the real
  * endpoint will never accept a price from the browser.
+ *
+ * `resolve` supplies the product behind a stored slug. It is injected rather
+ * than hard-wired to `fixtureProductDetail` because the catalogue can be live
+ * while this arithmetic is still a stand-in: pricing a live product against
+ * fixture data would silently drop every real line from the cart. Callers pass
+ * the same resolver the product page uses.
  */
 export function fixtureBuildCart(
   stored: StoredLine[],
   locale: LocaleCode,
   couponCode: string | null,
-  shippingMethodPrice: string | null,
+  /** The delivery method being priced, and whether it can become free. */
+  shippingMethod: { price: string; freeEligible: boolean } | null,
+  resolve: (slug: string, locale: LocaleCode) => ProductDetail | null = fixtureProductDetail,
+  /** The discount the API quoted for this code, in KWD, when it is a real one. */
+  quotedDiscount: string | null = null,
+  /** From the `shipping.free_threshold` setting, in KWD — the one the API charges by. */
+  freeShippingFrom = "25",
 ): Cart {
+  const FREE_SHIPPING_THRESHOLD = toFils(freeShippingFrom);
   const lines: CartLine[] = [];
 
   for (const entry of stored) {
-    const product = fixtureProductDetail(entry.productSlug, locale);
+    const product = resolve(entry.productSlug, locale);
     if (!product) continue;
 
     const variant = product.variants.find((v) => v.id === entry.variantId);
@@ -76,10 +94,13 @@ export function fixtureBuildCart(
       product.media[0] ??
       img(1, product.name);
 
-    const unit = toHalalas(variant.price);
+    const unit = toFils(variant.price);
+    // Null means the product is not inventory-tracked, i.e. no ceiling. Zero is
+    // a real ceiling — the line stays visible at 0 so the shopper can see what
+    // sold out rather than having it disappear from under them.
     const maxQuantity = variant.available_quantity;
     const quantity =
-      maxQuantity !== null && maxQuantity > 0 ? Math.min(entry.quantity, maxQuantity) : entry.quantity;
+      maxQuantity !== null ? Math.min(entry.quantity, maxQuantity) : entry.quantity;
 
     lines.push({
       id: entry.variantId,
@@ -98,12 +119,17 @@ export function fixtureBuildCart(
     });
   }
 
-  const subtotal = lines.reduce((sum, line) => sum + toHalalas(line.line_total), 0);
+  const subtotal = lines.reduce((sum, line) => sum + toFils(line.line_total), 0);
 
   let discount = 0;
   let coupon: AppliedCoupon | null = null;
   const normalised = couponCode?.trim().toUpperCase();
-  if (normalised && COUPONS[normalised]) {
+  if (normalised && quotedDiscount !== null) {
+    // A real coupon from the admin: the API priced it, and this arithmetic
+    // must not second-guess the figure the till will charge.
+    discount = Math.min(toFils(quotedDiscount), subtotal);
+    coupon = { code: normalised, label: normalised, discount_amount: toMoney(discount) };
+  } else if (normalised && COUPONS[normalised]) {
     const rule = COUPONS[normalised];
     discount =
       rule.type === "percent" ? Math.round((subtotal * rule.value) / 100) : Math.min(rule.value, subtotal);
@@ -115,17 +141,12 @@ export function fixtureBuildCart(
   // The threshold is evaluated after discount, which is the stricter reading
   // and the one that avoids a total dropping below it post-coupon.
   const qualifiesFreeShipping = afterDiscount >= FREE_SHIPPING_THRESHOLD;
-  const explicitShipping = shippingMethodPrice ? toHalalas(shippingMethodPrice) : null;
   const shipping =
-    lines.length === 0
+    lines.length === 0 || !shippingMethod
       ? 0
-      : explicitShipping !== null
-        ? qualifiesFreeShipping && explicitShipping === FLAT_SHIPPING
-          ? 0
-          : explicitShipping
-        : qualifiesFreeShipping
-          ? 0
-          : FLAT_SHIPPING;
+      : shippingMethod.freeEligible && qualifiesFreeShipping
+        ? 0
+        : toFils(shippingMethod.price);
 
   const grandTotal = afterDiscount + shipping;
 

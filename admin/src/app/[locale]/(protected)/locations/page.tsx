@@ -12,14 +12,14 @@ import { Breadcrumbs } from "@/components/breadcrumbs"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { DataTable } from "@/components/data-table"
 import { PageHeader } from "@/components/page-header"
-import { StatusBadge } from "@/components/status-badge"
-import { StatusFilter, useStatusFilter } from "@/components/status-filter"
 import { RequirePermission } from "@/components/permission/require-permission"
+import { RowActions } from "@/components/row-actions"
 import { RequireRoutePermission } from "@/components/permission/require-route-permission"
 import { LocationFormDialog } from "@/components/locations/location-form-dialog"
 import { useCursorList } from "@/hooks/use-cursor-list"
 import { locationsApi } from "@/lib/api/endpoints"
 import { getErrorMessage } from "@/lib/api/error-message"
+import { useDeletionMessage } from "@/lib/deletion"
 import { bilingualName } from "@/lib/format"
 import { humanizeStatus } from "@/lib/status"
 import { PERMISSIONS } from "@/lib/permissions"
@@ -37,25 +37,27 @@ export default function LocationsPage() {
 function LocationsContent() {
   const t = useTranslations("locations")
   const c = useTranslations("common")
+  const del = useTranslations("deletion")
   const locale = useLocale()
   const queryClient = useQueryClient()
 
-  const { status, setStatus, isActive } = useStatusFilter()
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<LocationOut | undefined>()
-  const [deactivating, setDeactivating] = useState<LocationOut | null>(null)
+  const [deleting, setDeleting] = useState<LocationOut | null>(null)
+  const deletionMessage = useDeletionMessage()
 
   const list = useCursorList<LocationOut>({
-    queryKey: queryKeys.locations.list({ is_active: isActive }),
+    queryKey: queryKeys.locations.list({ is_active: true }),
     fetchPage: (cursor, signal) =>
-      locationsApi.list({ cursor, limit: 50, is_active: isActive }, signal),
+      locationsApi.list({ cursor, limit: 50, is_active: true }, signal),
   })
 
-  async function handleDeactivate(location: LocationOut) {
+  async function handleDelete(location: LocationOut) {
+    const name = bilingualName(location, locale)
     try {
-      await locationsApi.deactivate(location.id)
+      const result = await locationsApi.delete(location.id)
       await queryClient.invalidateQueries({ queryKey: queryKeys.locations.all })
-      toast.success(t("deactivated"))
+      toast.success(deletionMessage(result, name))
     } catch (error) {
       toast.error(getErrorMessage(error, c("unknownError")))
       throw error
@@ -73,13 +75,6 @@ function LocationsContent() {
       ),
     },
     {
-      accessorKey: "code",
-      header: t("columns.code"),
-      cell: ({ row }) => (
-        <code className="text-xs text-muted-foreground">{row.original.code}</code>
-      ),
-    },
-    {
       accessorKey: "type",
       header: t("columns.type"),
       cell: ({ row }) => (
@@ -91,41 +86,17 @@ function LocationsContent() {
       header: t("columns.priority"),
     },
     {
-      id: "status",
-      header: t("columns.status"),
-      cell: ({ row }) => (
-        <StatusBadge
-          status={row.original.is_active ? "active" : "archived"}
-          label={row.original.is_active ? c("active") : c("inactive")}
-        />
-      ),
-    },
-    {
       id: "actions",
-      header: "",
+      header: c("actions"),
       cell: ({ row }) => (
         <RequirePermission permission={PERMISSIONS.locationManage}>
-          <div className="flex justify-end gap-1.5">
-            <Button
-              variant="outline"
-              size="xs"
-              onClick={() => {
-                setEditing(row.original)
-                setFormOpen(true)
-              }}
-            >
-              {c("edit")}
-            </Button>
-            {row.original.is_active && (
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={() => setDeactivating(row.original)}
-              >
-                {c("deactivate")}
-              </Button>
-            )}
-          </div>
+          <RowActions
+            onEdit={() => {
+              setEditing(row.original)
+              setFormOpen(true)
+            }}
+            onDelete={() => setDeleting(row.original)}
+          />
         </RequirePermission>
       ),
     },
@@ -151,7 +122,6 @@ function LocationsContent() {
         }
       />
 
-      <StatusFilter value={status} onChange={setStatus} />
 
       <DataTable
         columns={columns}
@@ -175,15 +145,14 @@ function LocationsContent() {
         />
       )}
 
-      {deactivating && (
+      {deleting && (
         <ConfirmDialog
-          open={!!deactivating}
-          onOpenChange={(open) => !open && setDeactivating(null)}
-          title={t("deactivateTitle")}
-          description={t("deactivateDescription", {
-            name: bilingualName(deactivating, locale),
-          })}
-          onConfirm={() => handleDeactivate(deactivating)}
+          open={!!deleting}
+          onOpenChange={(open) => !open && setDeleting(null)}
+          title={del("confirmTitle", { name: bilingualName(deleting, locale) })}
+          description={del("confirmDescription")}
+          confirmLabel={c("delete")}
+          onConfirm={() => handleDelete(deleting)}
         />
       )}
     </div>

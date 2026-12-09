@@ -5,10 +5,11 @@ import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Link } from "@/i18n/navigation";
 import { OrderStatusBadge, STATUS_KEY } from "@/components/account/order-status";
 import { ChevronForwardIcon } from "@/components/ui/icons";
-import { getOrder } from "@/lib/shop-api";
-import { formatDate, formatPrice } from "@/lib/format";
+import { accountOrder } from "@/app/actions";
+import { addressLines, formatDate, formatPrice } from "@/lib/format";
 import type { Locale } from "@/i18n/routing";
 import { cn } from "@/lib/utils";
+import { imageProps } from "@/lib/images";
 
 type PageProps = { params: Promise<{ locale: string; orderNumber: string }> };
 
@@ -26,7 +27,7 @@ export default async function OrderDetailPage({ params }: PageProps) {
   setRequestLocale(locale);
 
   const typedLocale = locale as Locale;
-  const order = await getOrder(decodeURIComponent(orderNumber), typedLocale);
+  const order = await accountOrder(decodeURIComponent(orderNumber), typedLocale);
   if (!order) notFound();
 
   const [t, tCart] = await Promise.all([getTranslations("orders"), getTranslations("cart")]);
@@ -112,7 +113,7 @@ export default async function OrderDetailPage({ params }: PageProps) {
               <span className="w-20 shrink-0 bg-sand-100">
                 {line.image && (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={line.image.url} alt="" className="aspect-[2/3] w-full object-cover" />
+                  <img {...imageProps(line.image, "96px")} alt="" className="aspect-[2/3] w-full object-cover" />
                 )}
               </span>
               <div className="min-w-0 flex-1">
@@ -123,7 +124,7 @@ export default async function OrderDetailPage({ params }: PageProps) {
                   <p className="mt-0.5 text-2xs text-ink-400">{line.options_snapshot}</p>
                 )}
                 <p className="tabular mt-0.5 text-2xs text-ink-400" dir="ltr">
-                  {line.sku_snapshot} × {line.quantity}
+                  × {line.quantity}
                 </p>
               </div>
               <span className="tabular shrink-0 text-sm font-semibold text-ink-900">
@@ -139,11 +140,11 @@ export default async function OrderDetailPage({ params }: PageProps) {
           <h3 className="eyebrow mb-3">{t("deliveryAddress")}</h3>
           <address className="text-sm not-italic leading-relaxed text-ink-600">
             {order.shipping_address.full_name}
-            <br />
-            {order.shipping_address.street}, {order.shipping_address.district}
-            <br />
-            {order.shipping_address.city_name}, {order.shipping_address.region_name}
-            <br />
+            {addressLines(order.shipping_address).map((line) => (
+              <span key={line} className="block">
+                {line}
+              </span>
+            ))}
             <span dir="ltr">{order.shipping_address.phone}</span>
           </address>
 
@@ -175,9 +176,6 @@ export default async function OrderDetailPage({ params }: PageProps) {
               {formatPrice(order.totals.grand_total, typedLocale)}
             </span>
           </div>
-          <p className="text-2xs text-ink-400">
-            {tCart("tax")} · {formatPrice(order.totals.tax_total, typedLocale)}
-          </p>
         </div>
       </div>
     </div>

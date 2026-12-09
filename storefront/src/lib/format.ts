@@ -1,11 +1,13 @@
 import type { Locale } from "@/i18n/routing";
+import { KWD, convertAmount, type SelectedCurrency } from "@/lib/currency";
 
 /**
- * Money arrives from the API as a decimal *string* ("349.00"), never a number.
- * The backend stores SAR as NUMERIC(12,2); parsing it into a JS float on the
- * way in would reintroduce exactly the precision loss that rule is there to
- * prevent. These helpers format the string for display and never do arithmetic
- * on it — every total, discount and tax figure is computed server-side.
+ * Money arrives from the API as a decimal *string* ("349.000"), never a number.
+ * The backend stores KWD as NUMERIC(12,3) — 3 decimals for fils; parsing it
+ * into a JS float on the way in would reintroduce exactly the precision loss
+ * that rule is there to prevent. These helpers format the string for display
+ * and never do arithmetic on it — every total, discount and tax figure is
+ * computed server-side.
  */
 export type Money = string;
 
@@ -19,15 +21,23 @@ const NUMERIC_LOCALE: Record<Locale, string> = {
   en: "en-SA",
 };
 
-export function formatPrice(amount: Money, locale: Locale): string {
-  const value = Number(amount);
-  if (!Number.isFinite(value)) return amount;
+/**
+ * A KWD amount, formatted. Pass `currency` to show it converted into the
+ * visitor's chosen currency instead — display only, see `currency.ts`. The
+ * conversion is exact; only the already-rounded result meets `Number`.
+ */
+export function formatPrice(amount: Money, locale: Locale, currency?: SelectedCurrency): string {
+  const target = currency && currency.code !== "KWD" ? currency : KWD;
+  const converted =
+    target === KWD ? amount : convertAmount(amount, target.rate, target.decimals);
+  const value = Number(converted);
+  if (converted === null || !Number.isFinite(value)) return amount;
 
   return new Intl.NumberFormat(NUMERIC_LOCALE[locale], {
     style: "currency",
-    currency: "SAR",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    currency: target.code,
+    minimumFractionDigits: target.decimals,
+    maximumFractionDigits: target.decimals,
   }).format(value);
 }
 
@@ -37,8 +47,8 @@ export function formatAmount(amount: Money, locale: Locale): string {
   if (!Number.isFinite(value)) return amount;
 
   return new Intl.NumberFormat(NUMERIC_LOCALE[locale], {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    minimumFractionDigits: 3,
+    maximumFractionDigits: 3,
   }).format(value);
 }
 
@@ -65,4 +75,35 @@ export function discountPercent(price: Money, compareAt: Money): number | null {
     return null;
   }
   return Math.round(((was - now) / was) * 100);
+}
+
+/**
+ * A Kuwaiti address as lines, ready to render inside an <address>.
+ *
+ * Kuwait writes an address as Block / Street / Building within an area, so the
+ * three number fields belong on one line together — splitting them across
+ * lines reads as three separate pieces of information rather than one location.
+ * Empty parts are dropped so a missing optional never leaves a blank line.
+ */
+export function addressLines(address: {
+  block: string;
+  street: string;
+  building: string;
+  extra_directions?: string | null;
+  area_name: string;
+  governorate_name: string;
+}): string[] {
+  const where = [
+    address.block && `Block ${address.block}`,
+    address.street && `Street ${address.street}`,
+    address.building && `Building ${address.building}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  return [
+    where,
+    address.extra_directions ?? "",
+    [address.area_name, address.governorate_name].filter(Boolean).join(", "),
+  ].filter((line) => line.trim().length > 0);
 }

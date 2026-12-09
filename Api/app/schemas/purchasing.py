@@ -7,20 +7,26 @@ from pydantic import BaseModel, Field
 
 
 class SupplierCreate(BaseModel):
-    code: str
+    # Optional: the admin no longer asks for one. The service derives a unique
+    # slug-shaped code from the supplier name when this is omitted.
+    code: str | None = None
     name: str
     contact_name: str | None = None
     email: str | None = None
     phone_e164: str | None = None
     address: str | None = None
     vat_number: str | None = None
-    currency: str = "SAR"
+    currency: str = "KWD"
     payment_terms_days: int | None = None
     default_lead_time_days: int | None = None
     is_active: bool = True
 
 
 class SupplierUpdate(BaseModel):
+    # Codes are corrected in practice (a typo, or a switch to the supplier's own
+    # reference). It is unique, so a clash surfaces as a conflict rather than
+    # silently overwriting another supplier.
+    code: str | None = None
     name: str | None = None
     contact_name: str | None = None
     email: str | None = None
@@ -70,7 +76,7 @@ class PurchaseOrderItemOut(BaseModel):
 class PurchaseOrderCreate(BaseModel):
     supplier_id: int
     destination_location_id: int
-    currency: str = "SAR"
+    currency: str = "KWD"
     exchange_rate: Decimal | None = None
     tax_total: Decimal = Decimal("0")
     shipping_cost: Decimal = Decimal("0")
@@ -82,6 +88,11 @@ class PurchaseOrderOut(BaseModel):
     id: int
     po_number: str
     supplier_id: int
+    # Filled in by the list, so a page of orders reads as names rather than
+    # ids and does not need one lookup per row.
+    supplier_name: str | None = None
+    destination_name: str | None = None
+    received_line_count: int = 0
     destination_location_id: int
     status: str
     currency: str
@@ -131,6 +142,11 @@ class GoodsReceiptOut(BaseModel):
     id: int
     receipt_number: str
     purchase_order_id: int | None
+    # Same reason: a receipt list that says "PO-2026-00042" beats one that
+    # says "purchase_order_id: 7".
+    po_number: str | None = None
+    location_name: str | None = None
+    supplier_name: str | None = None
     location_id: int
     supplier_invoice_number: str | None
     received_by_user_id: int

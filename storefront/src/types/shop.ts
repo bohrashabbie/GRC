@@ -44,6 +44,11 @@ export interface MediaImage {
   height: number;
   /** e.g. [320, 640, 960, 1440] — drives the `srcset` we build. */
   available_widths: number[];
+  /**
+   * Ready-made `srcset` of the backend's WebP renditions. Null (or absent, in
+   * fixtures) when there are none, and `url` is then all there is.
+   */
+  srcset?: string | null;
   /** Tiny blurred placeholder, base64. Optional but wanted for LCP images. */
   blur_data_url: string | null;
 }
@@ -59,6 +64,8 @@ export interface CategoryNode {
   /** Circular homepage tile / mega-menu thumbnail. */
   image: MediaImage | null;
   product_count: number;
+  /** Staff choose which categories make up the home page's category row. */
+  show_on_home: boolean;
   children: CategoryNode[];
 }
 
@@ -100,7 +107,7 @@ export interface ProductOption {
   id: string;
   code: string;
   name: string;
-  input_type: "swatch" | "button" | "dropdown";
+  input_type: "swatch" | "button";
   values: ProductOptionValue[];
 }
 
@@ -109,6 +116,12 @@ export interface ProductOptionValue {
   name: string;
   hex: string | null;
   image: MediaImage | null;
+  /** Garment measurements a size value stands for, whole cm. Size only —
+   *  colour values never carry them. */
+  length_cm?: number | null;
+  width_cm?: number | null;
+  /** Short merchandising badge on the value, e.g. "New". */
+  tag?: string | null;
 }
 
 export interface ProductVariant {
@@ -117,7 +130,10 @@ export interface ProductVariant {
   price: Money;
   compare_at_price: Money | null;
   stock_state: StockState;
-  /** Exposed only when low, so we can say "only 3 left" honestly. */
+  /**
+   * The real remaining quantity, so the stepper has a ceiling to clamp to.
+   * Null means genuinely uncapped — a product with inventory tracking off.
+   */
   available_quantity: number | null;
   /** option_id -> option_value_id. The full coordinate of this variant. */
   option_values: Record<string, string>;
@@ -181,7 +197,7 @@ export interface ProductListResponse extends Paginated<ProductCard> {
 /* Merchandising: banners, collections, menus, pages                          */
 /* -------------------------------------------------------------------------- */
 
-export type BannerPlacement = "home_hero" | "home_promo" | "plp_top";
+export type BannerPlacement = "home_hero";
 
 export interface Banner {
   id: string;
@@ -198,12 +214,33 @@ export interface Banner {
   sort_order: number;
 }
 
+export interface BrandSummary {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  /** Live products carrying this brand. Never zero — the API omits empty brands. */
+  product_count: number;
+  /** Uploaded in the admin; null until someone does. */
+  logo: MediaImage | null;
+  href: string;
+}
+
+export interface BrandDetail extends BrandSummary {
+  total_count: number;
+  products: ProductCard[];
+}
+
 export interface Collection {
   id: string;
   code: string;
   title: string;
   subtitle: string | null;
+  /** The collection's own listing page, e.g. `/collections/best_sellers`. */
   href: string | null;
+  /** How many products are in the collection, not just the rail's slice. */
+  total_count?: number;
+  /** The rail's slice — the first handful, not the whole collection. */
   products: ProductCard[];
 }
 
@@ -223,6 +260,8 @@ export interface Menu {
 export interface StaticPage {
   slug: string;
   title: string;
+  /** Layout hint — "contact" renders the contact form under the CMS body. */
+  template: string;
   body_html: string;
   updated_at: string;
   seo: SeoMeta;
@@ -332,6 +371,7 @@ export interface Region {
   name: string;
 }
 
+/** An area within a governorate. `region_id` is the governorate slug. */
 export interface City {
   id: string;
   region_id: string;
@@ -339,28 +379,39 @@ export interface City {
 }
 
 /**
- * Saudi National Address. `short_address` is the 8-character code (4 letters +
- * 4 digits, e.g. "RRRD2929") that uniquely identifies a building; when the
- * customer supplies it the rest can be resolved from it.
+ * A Kuwaiti delivery address: Governorate -> Area -> Block -> Street ->
+ * Building. Kuwait uses no postal code for delivery and has no equivalent of
+ * the Saudi National Address short code, so neither is collected.
+ *
+ * `governorate_id` and `area_id` are slugs from /regions and /cities. Both
+ * dropdowns read the same vocabulary, which is what keeps the area list from
+ * coming back empty for a selected governorate.
  */
 export interface Address {
   id: string;
   full_name: string;
   phone: string;
-  short_address: string | null;
-  building_number: string | null;
+  governorate_id: string;
+  governorate_name: string;
+  area_id: string;
+  area_name: string;
+  block: string;
   street: string;
-  district: string;
-  city_id: string;
-  city_name: string;
-  region_id: string;
-  region_name: string;
-  postal_code: string | null;
-  additional_number: string | null;
+  building: string;
+  /** Floor, flat number or landmark directions — one free-text line. */
+  extra_directions: string | null;
   is_default: boolean;
 }
 
-export type AddressInput = Omit<Address, "id" | "city_name" | "region_name">;
+export type AddressInput = Omit<
+  Address,
+  "id" | "governorate_name" | "area_name"
+> & {
+  /** ISO code. Kuwait uses governorate/area/block; elsewhere city/district. */
+  country_code?: DeliveryCountry;
+  city?: string;
+  district?: string;
+};
 
 export interface ShippingMethod {
   id: string;
@@ -372,7 +423,11 @@ export interface ShippingMethod {
   carrier_name: string | null;
 }
 
-export type PaymentMethodCode = "mada" | "card" | "apple_pay" | "tamara" | "cod";
+export type PaymentMethodCode = "online";
+
+/** Where we deliver. Matches the API's list; Kuwait is the default. */
+export const DELIVERY_COUNTRIES = ["KW", "SA", "AE", "QA", "BH", "OM"] as const;
+export type DeliveryCountry = (typeof DELIVERY_COUNTRIES)[number];
 
 export interface PaymentMethod {
   code: PaymentMethodCode;
@@ -404,16 +459,103 @@ export interface PaymentResult {
   failure_reason: string | null;
 }
 
+/** What the browser may assert about an order: ids and quantities, never money. */
+export interface PlaceOrderInput {
+  lines: { variant_id: number; quantity: number }[];
+  email: string;
+  shipping_address: {
+    country_code: DeliveryCountry;
+    full_name: string;
+    phone: string;
+    governorate_id: string | null;
+    area_id: string | null;
+    city: string | null;
+    district: string | null;
+    block: string | null;
+    street: string;
+    building: string;
+    extra_directions: string | null;
+  };
+  shipping_method_id: string;
+  payment_method_code: PaymentMethodCode;
+  /** The code only. What it is worth is recomputed by the API against the
+   *  same subtotal the order is built from — never sent from here. */
+  coupon_code?: string | null;
+}
+
+export interface PlacedOrder {
+  order_number: string;
+  status: string;
+  payment_status: string;
+  email: string | null;
+  /** Hesabe's hosted page to send the shopper to. Null for cash on delivery. */
+  payment_url: string | null;
+  totals: {
+    subtotal: Money;
+    discount_total: Money;
+    shipping_total: Money;
+    tax_total: Money;
+    grand_total: Money;
+  };
+}
+
+/**
+ * The shape the API returns in `details` on a 409 insufficient_stock, so the
+ * cart can say "only N left" against the right line rather than showing a
+ * generic failure.
+ */
+export interface InsufficientStock {
+  variant_id: number;
+  variant_name: string;
+  requested: number;
+  available: number;
+}
+
+/** Live availability for a set of variants, re-read just before submit. */
+export interface VariantStock {
+  variant_id: number;
+  quantity: number;
+  stock_state: StockState;
+  /** Null when the product is not inventory-tracked — no ceiling at all. */
+  max_quantity: number | null;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Customer account                                                           */
 /* -------------------------------------------------------------------------- */
 
 export interface Customer {
-  id: string;
+  id: number;
+  first_name: string | null;
+  last_name: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+/** Counts behind each card on the account landing page. */
+export interface AccountSummary {
+  order_count: number;
+  wishlist_count: number;
+  address_count: number;
+}
+
+export interface RegisterInput {
   first_name: string;
   last_name: string;
   email: string;
-  phone: string | null;
+  password: string;
+  phone?: string | null;
+  locale?: string;
+  accepts_marketing?: boolean;
+}
+
+/**
+ * The token comes back in the body so a Server Action can put it in an
+ * httpOnly cookie. It is never exposed to browser JavaScript.
+ */
+export interface CustomerSession {
+  token: string;
+  customer: Customer;
 }
 
 export type OrderStatus =

@@ -4,9 +4,9 @@ This file is context for Claude Code across sessions. Read it before making any 
 
 ## What this project is
 
-**GRC** — Saudi men's traditional-wear ecommerce, thobes-focused. Bilingual
+**GR8** — Saudi men's traditional-wear ecommerce, thobes-focused. Bilingual
 Arabic/English, Arabic default, RTL primary layout. Originally scaffolded as an
-"AlShiaka clone"; the product was renamed to GRC and the catalog is thobes only.
+"AlShiaka clone"; the product was renamed to GR8 and the catalog is thobes only.
 Two repos, siblings, not nested:
 
 ```
@@ -20,9 +20,12 @@ Note the frontend folder is lowercase `admin/` — npm rejects capitals in
 package names and Windows would not release the handle to rename it. Windows
 paths are case-insensitive, so `Admin/` resolves to the same directory.
 
-Branding lives in `admin/messages/{ar,en}.json` under `app.name` / `app.shortName`,
-and the logo is `admin/public/logo-mark.svg` (+ `favicon.svg`). Replacing that one
-SVG re-brands the sidebar, login screen and browser tab together.
+Branding lives in `admin/messages/{ar,en}.json` under `app.name` / `app.shortName`.
+The logo assets are PNGs generated from `media/new_logo.jpeg` by
+`media/regen_brand_assets.py`: `logo-full.png` (wordmark) + `favicon.png`
+(G monogram) in both `admin/public/` and `storefront/public/`, plus
+`storefront/src/app/icon.png` (Next.js file-convention favicon). To re-brand,
+replace `media/new_logo.jpeg` and re-run that script with `Api/.venv`'s Python.
 
 **Current phase: Admin panel only.** No storefront, no checkout, no cart, no public shop endpoints, no CMS (pages/posts/banners/menus), no coupons, no ZATCA invoicing yet. Those come later as separate, explicitly-scoped phases — do not build ahead into them without being asked.
 
@@ -79,7 +82,7 @@ Api/
 
 ## Non-negotiable rules — apply these without being re-reminded
 
-1. **Money is `NUMERIC(12,2)` SAR, VAT-inclusive on customer-facing values, never `float`.** VAT rate is `NUMERIC(5,4)` stored as a fraction (`0.1500`, not `15`).
+1. **Money is `NUMERIC(12,3)` KWD, VAT-inclusive on customer-facing values, never `float`.** KWD is subdivided into 1000 fils, so 3 decimal places, not 2. VAT rate is `NUMERIC(5,4)` stored as a fraction (`0.1500`, not `15`).
 2. **`stock_levels.on_hand` is written ONLY through `inventory_service.py`, and only alongside a `stock_movements` row in the same transaction.** No router, no other service, touches `stock_levels` directly. The raw update function is private to that module. `stock_movements` is the ledger and the actual source of truth; `on_hand` is a cached projection.
 3. **Stock decrements use `SELECT ... FOR UPDATE`, locking by `variant_id` ascending**, to avoid deadlocks under concurrent orders.
 4. **Nothing is ever hard-deleted if an order could reference it.** Use `is_active` / `discontinued_at` / `revoked_at`. `DELETE` endpoints call the service's soft-delete, never `session.delete()`.

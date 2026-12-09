@@ -1,16 +1,10 @@
 import { useTranslations } from "next-intl";
 
-import { InstagramIcon, SnapchatIcon, TiktokIcon, XIcon } from "@/components/ui/icons";
+import type { SocialLink } from "@/lib/site-contact";
+import { CurrencyMenu } from "@/components/currency/currency-menu";
 import { LocaleSwitch } from "./locale-switch";
 
-const SOCIALS = [
-  { href: "https://instagram.com", label: "Instagram", Icon: InstagramIcon },
-  { href: "https://x.com", label: "X", Icon: XIcon },
-  { href: "https://snapchat.com", label: "Snapchat", Icon: SnapchatIcon },
-  { href: "https://tiktok.com", label: "TikTok", Icon: TiktokIcon },
-];
-
-export function TopBar() {
+export function TopBar({ socials, freeShippingFrom }: { socials: SocialLink[]; freeShippingFrom: string }) {
   const t = useTranslations("topbar");
 
   return (
@@ -19,7 +13,7 @@ export function TopBar() {
         {/* Socials are the lowest-priority item, so they are the thing that
             disappears first on small screens. */}
         <ul className="hidden items-center gap-1 md:flex">
-          {SOCIALS.map(({ href, label, Icon }) => (
+          {socials.map(({ href, label, Icon }) => (
             <li key={label}>
               <a
                 href={href}
@@ -34,9 +28,12 @@ export function TopBar() {
           ))}
         </ul>
 
-        <p className="flex-1 text-center text-xs text-sand-200 md:flex-none">{t("promo")}</p>
+        <p className="flex-1 text-center text-xs text-sand-200 md:flex-none">{t("promo", { amount: freeShippingFrom })}</p>
 
-        <LocaleSwitch className="text-sand-200" />
+        <div className="flex items-center gap-4">
+          <CurrencyMenu className="text-sand-200" />
+          <LocaleSwitch className="text-sand-200" />
+        </div>
       </div>
     </div>
   );

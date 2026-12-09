@@ -10,6 +10,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { PageFormDialog } from "@/components/pages/page-form-dialog"
 import { PageHeader } from "@/components/page-header"
 import { RequirePermission } from "@/components/permission/require-permission"
+import { RowActions } from "@/components/row-actions"
 import { RequireRoutePermission } from "@/components/permission/require-route-permission"
 import {
   ListEmptyState,
@@ -18,8 +19,17 @@ import {
 } from "@/components/states/list-states"
 import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { pagesApi } from "@/lib/api/endpoints"
+import { useDeletionMessage } from "@/lib/deletion"
+import { usePermission } from "@/hooks/use-permission"
 import { getErrorMessage } from "@/lib/api/error-message"
 import { PERMISSIONS } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query/keys"
@@ -36,12 +46,30 @@ export default function PagesPage() {
 function PagesContent() {
   const t = useTranslations("pages")
   const c = useTranslations("common")
+  const del = useTranslations("deletion")
   const locale = useLocale()
   const queryClient = useQueryClient()
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<PageOut | undefined>()
   const [unpublishing, setUnpublishing] = useState<PageOut | undefined>()
+  const [deleting, setDeleting] = useState<PageOut | null>(null)
+  const deletionMessage = useDeletionMessage()
+  const canManage = usePermission(PERMISSIONS.cmsPageManage)
+  const canPublish = usePermission(PERMISSIONS.cmsPagePublish)
+
+  async function handleDelete(page: PageOut) {
+    try {
+      const result = await pagesApi.delete(page.id)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.pages.all })
+      toast.success(deletionMessage(result, title(page)))
+    } catch (error) {
+      toast.error(getErrorMessage(error, c("unknownError")))
+      throw error
+    }
+  }
+
+  // Pages are seeded, not staff-created — there is no "new page" action.
 
   const pagesQuery = useQuery({
     queryKey: queryKeys.pages.list({ status: null }),
@@ -103,53 +131,60 @@ function PagesContent() {
       ) : items.length === 0 ? (
         <ListEmptyState title={t("empty")} />
       ) : (
-        <Card>
-          <CardContent className="flex flex-col divide-y p-0">
-            {items.map((page) => (
-              <div
-                key={page.id}
-                className="flex flex-wrap items-center justify-between gap-3 p-4"
-              >
-                <div className="flex min-w-0 flex-col gap-1">
-                  <span className="truncate font-medium">{title(page)}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {page.code} · {slug(page)}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <StatusBadge
-                    status={page.status === "published" ? "active" : "inactive"}
-                    label={t(`statuses.${page.status}`)}
-                  />
-                  <RequirePermission permission={PERMISSIONS.cmsPageManage}>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setEditing(page)
-                        setFormOpen(true)
-                      }}
-                    >
-                      {c("edit")}
-                    </Button>
-                  </RequirePermission>
-                  {page.status === "published" && (
-                    <RequirePermission permission={PERMISSIONS.cmsPagePublish}>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setUnpublishing(page)}
-                      >
-                        {t("unpublish")}
-                      </Button>
-                    </RequirePermission>
-                  )}
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("columns.page")}</TableHead>
+                <TableHead>{t("columns.slug")}</TableHead>
+                <TableHead>{c("status")}</TableHead>
+                <TableHead className="w-px">{c("actions")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((page) => (
+                <TableRow key={page.id} className="even:bg-muted/30">
+                  <TableCell className="font-medium text-foreground">
+                    {title(page)}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {slug(page)}
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge
+                      status={page.status === "published" ? "active" : "inactive"}
+                      label={t(`statuses.${page.status}`)}
+                    />
+                  </TableCell>
+                  <TableCell className="w-px whitespace-nowrap">
+                    <RowActions
+                      onEdit={
+                        canManage
+                          ? () => {
+                              setEditing(page)
+                              setFormOpen(true)
+                            }
+                          : undefined
+                      }
+                      onDelete={canPublish ? () => setDeleting(page) : undefined}
+                      extra={
+                        canPublish && page.status === "published" ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setUnpublishing(page)}
+                          >
+                            {t("unpublish")}
+                          </Button>
+                        ) : null
+                      }
+                    />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       )}
 
       {formOpen && (
@@ -158,6 +193,17 @@ function PagesContent() {
           page={editing}
           open={formOpen}
           onOpenChange={setFormOpen}
+        />
+      )}
+
+      {deleting && (
+        <ConfirmDialog
+          open={!!deleting}
+          onOpenChange={(open) => !open && setDeleting(null)}
+          title={del("confirmTitle", { name: title(deleting) })}
+          description={del("confirmDescription")}
+          confirmLabel={c("delete")}
+          onConfirm={() => handleDelete(deleting)}
         />
       )}
 

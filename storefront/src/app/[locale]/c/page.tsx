@@ -5,6 +5,7 @@ import { Link } from "@/i18n/navigation";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { getCategoryTree } from "@/lib/shop-api";
 import { localeAlternates, type Locale } from "@/i18n/routing";
+import { imageProps } from "@/lib/images";
 
 export const revalidate = 3600;
 
@@ -45,10 +46,14 @@ export default async function CategoryIndexPage({ params }: PageProps) {
                 {category.image && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={category.image.url}
+                    {...imageProps(category.image, "(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw")}
                     alt=""
                     loading="lazy"
-                    className="aspect-[4/3] w-full object-cover transition-transform duration-500 ease-out-soft group-hover:scale-105"
+                    decoding="async"
+                    // A 4:3 window onto a 2:3 portrait cuts even harder than the
+                    // circular tiles do, so the same upper-third focal point
+                    // applies — a centred crop lands on torsos.
+                    className="aspect-[4/3] w-full object-cover object-[50%_22%] transition-transform duration-500 ease-out-soft group-hover:scale-105"
                   />
                 )}
               </span>

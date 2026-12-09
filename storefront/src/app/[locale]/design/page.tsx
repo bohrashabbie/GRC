@@ -101,8 +101,8 @@ const TYPE_SPECIMENS: { label: string; className: string; ar: string; en: string
   {
     label: "2xs · 0.6875rem · body face — meta, counts, legal",
     className: "text-2xs text-ink-400",
-    ar: "شامل ضريبة القيمة المضافة",
-    en: "VAT included",
+    ar: "توصيل خلال ٢–٤ أيام عمل",
+    en: "Delivery in 2–4 working days",
   },
 ];
 
@@ -135,7 +135,7 @@ export default async function DesignPage({ params }: { params: Promise<{ locale:
     <div className="container-site py-14">
       <header className="pb-10">
         <p className="eyebrow">Design direction</p>
-        <h1 className="mt-3 font-display text-display-2 text-ink-900">GRC storefront</h1>
+        <h1 className="mt-3 font-display text-display-2 text-ink-900">GR8 storefront</h1>
         <p className="mt-4 max-w-2xl text-base text-ink-500">
           Switch the locale in the top bar to see this page flip direction and swap display
           typeface. Both readings are part of the review — a decision that only works in one
@@ -178,7 +178,7 @@ export default async function DesignPage({ params }: { params: Promise<{ locale:
       {/* ---------------------------------------------------------------- */}
       <Section
         title="Typography"
-        intro="IBM Plex Sans Arabic carries body copy in both scripts. Headlines switch face by locale — Reem Kufi for Arabic, Cormorant Garamond for Latin — because one family stretched across both scripts always shortchanges one of them."
+        intro="IBM Plex Sans Arabic carries body copy in both scripts. Headlines switch face by locale — Noto Naskh Arabic for Arabic, Cormorant Garamond for Latin — because one family stretched across both scripts always shortchanges one of them."
       >
         <dl className="divide-y divide-hairline border-y border-hairline">
           {TYPE_SPECIMENS.map((specimen) => (
@@ -325,12 +325,12 @@ export default async function DesignPage({ params }: { params: Promise<{ locale:
       {/* ---------------------------------------------------------------- */}
       <Section
         title="The mark"
-        intro="A Rub el Hizb drawn as a hairline rather than a solid — the single piece of ornament in the identity, legible at 20px and at 200."
+        intro="The G monogram, legible from favicon size up to a full display size."
       >
         <div className="flex flex-wrap items-center gap-10 bg-sand-100 p-10">
-          <LogoMark className="size-8 text-gold-500" />
-          <LogoMark className="size-16 text-gold-500" />
-          <LogoMark className="size-32 text-ink-900" />
+          <LogoMark className="size-8" />
+          <LogoMark className="size-16" />
+          <LogoMark className="size-32" />
         </div>
       </Section>
     </div>

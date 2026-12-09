@@ -10,6 +10,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     SmallInteger,
+    String,
     TIMESTAMP,
     UniqueConstraint,
 )
@@ -88,6 +89,9 @@ class Category(Base, TimestampMixin):
     image_media_id: Mapped[int | None] = mapped_column(ForeignKey("media.id"), nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     show_in_menu: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Whether this category is one of the circles in the home page's "Shop by
+    # category" row. Separate from the header menu, which is fixed.
+    show_on_home: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     children: Mapped[list["Category"]] = relationship(back_populates="parent")
@@ -137,7 +141,7 @@ class Product(Base, TimestampMixin):
         ForeignKey("variants.id", use_alter=True, name="fk_products_default_variant_id"),
         nullable=True,
     )
-    base_price: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    base_price: Mapped[float] = mapped_column(Numeric(12, 3), nullable=False)
     tax_class: Mapped[str] = mapped_column(nullable=False, default="standard")
     is_featured: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # Merchandising flag, set by hand in the admin. Deliberately separate from
@@ -146,6 +150,11 @@ class Product(Base, TimestampMixin):
     # actual order volume would need an order_items aggregate the storefront
     # has no read path to, so the buyer curates this instead.
     is_best_seller: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # When false the product is always purchasable and its stock number is
+    # ignored entirely — made-to-order thobes and digital goods. Checkout skips
+    # the decrement for these, so the recorded quantity is left untouched
+    # rather than driven negative.
+    track_inventory: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     rating_avg: Mapped[float | None] = mapped_column(Numeric(3, 2), nullable=True)
     rating_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     published_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
@@ -227,6 +236,77 @@ class ProductCategory(Base, TimestampMixin):
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
+class CategoryType(Base, TimestampMixin):
+    """Which tree a category belongs to — the department tree, collections,
+    occasions, or whatever else the shop wants to group by.
+
+    categories.dimension holds the code as text for the same reason
+    products.product_type does: retiring a type must not rewrite the categories
+    filed under it.
+    """
+
+    __tablename__ = "category_types"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    code: Mapped[str] = mapped_column(nullable=False, unique=True)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    translations: Mapped[list["CategoryTypeTranslation"]] = relationship(
+        back_populates="category_type", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (Index("ix_category_types_is_active", "is_active"),)
+
+
+class CategoryTypeTranslation(Base):
+    __tablename__ = "category_type_translations"
+
+    category_type_id: Mapped[int] = mapped_column(
+        ForeignKey("category_types.id", ondelete="CASCADE"), primary_key=True
+    )
+    locale: Mapped[str] = mapped_column(primary_key=True)
+    label: Mapped[str] = mapped_column(nullable=False)
+
+    category_type: Mapped["CategoryType"] = relationship(back_populates="translations")
+
+
+class ProductType(Base, TimestampMixin):
+    """What kind of garment a product is — thobe, shemagh, and whatever the
+    shop adds next.
+
+    A table rather than an enum because the list is the shop's vocabulary, not
+    a rule of the system. products.product_type holds the code as text, not an
+    FK: retiring a type must not rewrite the products that carried it, and the
+    order history reads it as a label.
+    """
+
+    __tablename__ = "product_types"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    code: Mapped[str] = mapped_column(nullable=False, unique=True)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    translations: Mapped[list["ProductTypeTranslation"]] = relationship(
+        back_populates="product_type", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (Index("ix_product_types_is_active", "is_active"),)
+
+
+class ProductTypeTranslation(Base):
+    __tablename__ = "product_type_translations"
+
+    product_type_id: Mapped[int] = mapped_column(
+        ForeignKey("product_types.id", ondelete="CASCADE"), primary_key=True
+    )
+    locale: Mapped[str] = mapped_column(primary_key=True)
+    label: Mapped[str] = mapped_column(nullable=False)
+
+    product_type: Mapped["ProductType"] = relationship(back_populates="translations")
+
+
 class Option(Base, TimestampMixin):
     __tablename__ = "options"
 
@@ -264,7 +344,21 @@ class OptionValue(Base, TimestampMixin):
     code: Mapped[str] = mapped_column(nullable=False)
     hex_color: Mapped[str | None] = mapped_column(CHAR(7), nullable=True)
     swatch_media_id: Mapped[int | None] = mapped_column(ForeignKey("media.id"), nullable=True)
+    # Garment measurements a size value stands for (thobe length and chest
+    # width, whole cm). Only size values carry them — colour values keep them
+    # NULL, exactly as sizes keep hex_color NULL.
+    length_cm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    width_cm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # A short merchandising badge on the value itself — "New", "Limited". Sits
+    # on the value rather than the product because it describes the colourway,
+    # not the garment, so it follows the swatch wherever the swatch is shown.
+    tag: Mapped[str | None] = mapped_column(String(24), nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Values a variant already uses can never be removed (Hard Rule 4), so
+    # retiring one is a flag rather than a delete. This is also what keeps
+    # pre-GR8 demo values out of the admin without dropping the rows the old
+    # variants still point at.
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     option: Mapped["Option"] = relationship(back_populates="values")
     translations: Mapped[list["OptionValueTranslation"]] = relationship(
@@ -295,9 +389,9 @@ class Variant(Base, TimestampMixin):
     )
     sku: Mapped[str] = mapped_column(nullable=False, unique=True)
     barcode: Mapped[str | None] = mapped_column(nullable=True, unique=True)
-    price: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
-    compare_at_price: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
-    cost_price: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
+    price: Mapped[float | None] = mapped_column(Numeric(12, 3), nullable=True)
+    compare_at_price: Mapped[float | None] = mapped_column(Numeric(12, 3), nullable=True)
+    cost_price: Mapped[float | None] = mapped_column(Numeric(12, 3), nullable=True)
     weight_grams: Mapped[int | None] = mapped_column(Integer, nullable=True)
     low_stock_threshold: Mapped[int | None] = mapped_column(Integer, nullable=True)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

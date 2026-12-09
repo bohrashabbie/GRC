@@ -1,14 +1,21 @@
-"""Request/response models for banners, menus and static pages."""
+"""Request/response models for banners, menus, static pages and the
+contact-form inbox."""
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
-BANNER_PLACEMENTS = {"home_hero", "home_promo", "category_top", "checkout_strip"}
+BANNER_PLACEMENTS = {"home_hero"}
 BANNER_LINK_TYPES = {"category", "product", "collection", "url"}
-MENU_LINK_TYPES = {"category", "brand", "collection", "page", "url"}
-PAGE_TEMPLATES = {"default", "full_width", "contact"}
+# What a menu entry may point at — exactly the types shop_service._resolve_href
+# can turn into a storefront path. Anything else resolves to nothing and would
+# render a nav entry pointing at "#".
+MENU_ITEM_LINK_TYPES = {"category", "product", "page", "url"}
+# Which storefront layout renders a page. Staff-created pages get the plain
+# template; the richer ones are wired to bespoke components.
+PAGE_TEMPLATES = {"plain", "contact", "faq", "size_guide"}
 PAGE_STATUSES = {"draft", "published"}
+CONTACT_MESSAGE_STATUSES = {"new", "read", "closed"}
 
 
 # --------------------------------------------------------------------------- #
@@ -63,6 +70,10 @@ class BannerRead(BaseModel):
     placement: str
     media_desktop_id: int | None
     media_mobile_id: int | None
+    # Resolved keys so the edit form can show the artwork it already has. With
+    # only the ids, a configured banner rendered as "No image set".
+    media_desktop_key: str | None = None
+    media_mobile_key: str | None = None
     link_type: str | None
     link_target_id: int | None
     link_url: str | None
@@ -91,11 +102,12 @@ class MenuItemTranslationOut(MenuItemTranslationIn):
 
 
 class MenuItemCreate(BaseModel):
+    """A staff-added nav entry. menu_id comes from the path, not the body."""
+
     parent_id: int | None = None
     link_type: str
     link_target_id: int | None = None
     link_url: str | None = None
-    icon_media_id: int | None = None
     badge_code: str | None = None
     sort_order: int = 0
     is_active: bool = True
@@ -103,11 +115,13 @@ class MenuItemCreate(BaseModel):
 
 
 class MenuItemUpdate(BaseModel):
+    """Everything a staff user can change about a nav entry. The link fields
+    are here now that items are staff-created rather than seed-only."""
+
     parent_id: int | None = None
     link_type: str | None = None
     link_target_id: int | None = None
     link_url: str | None = None
-    icon_media_id: int | None = None
     badge_code: str | None = None
     sort_order: int | None = None
     is_active: bool | None = None
@@ -130,13 +144,7 @@ class MenuItemRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class MenuCreate(BaseModel):
-    code: str
-    is_active: bool = True
-
-
 class MenuUpdate(BaseModel):
-    code: str | None = None
     is_active: bool | None = None
 
 
@@ -175,15 +183,20 @@ class PageTranslationOut(BaseModel):
 
 
 class PageCreate(BaseModel):
-    code: str
-    template: str = "default"
+    """A staff-created page. `code` is the stable handle menus and links use;
+    the slug staff see is per-locale and lives on the translation."""
+
+    code: str = Field(min_length=1)
+    template: str = "plain"
     status: str = "draft"
     translations: list[PageTranslationIn] = Field(min_length=1)
 
 
 class PageUpdate(BaseModel):
-    code: str | None = None
-    template: str | None = None
+    """Template stays fixed after creation — it decides which storefront
+    component renders the page, and switching it would strand the body content
+    the old layout was written for."""
+
     status: str | None = None
     translations: list[PageTranslationIn] | None = None
 
@@ -195,5 +208,47 @@ class PageRead(BaseModel):
     status: str
     published_at: datetime | None
     translations: list[PageTranslationOut]
+
+    model_config = {"from_attributes": True}
+
+
+# --------------------------------------------------------------------------- #
+# Contact messages                                                             #
+# --------------------------------------------------------------------------- #
+
+
+class ContactMessageUpdate(BaseModel):
+    """Staff can only move a message between statuses — the sender's words are
+    never editable."""
+
+    status: str
+
+
+class NewsletterSubscribeIn(BaseModel):
+    email: EmailStr
+
+
+class NewsletterSubscriberRead(BaseModel):
+    id: int
+    email: str
+    locale: str
+    source: str
+    unsubscribed_at: datetime | None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ContactMessageRead(BaseModel):
+    id: int
+    name: str
+    email: str
+    phone: str | None
+    subject: str | None
+    message: str
+    locale: str
+    status: str
+    created_at: datetime
+    updated_at: datetime
 
     model_config = {"from_attributes": True}

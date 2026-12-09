@@ -10,6 +10,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { PageHeader } from "@/components/page-header"
 import { RequirePermission } from "@/components/permission/require-permission"
+import { RowActions } from "@/components/row-actions"
 import { RequireRoutePermission } from "@/components/permission/require-route-permission"
 import {
   ListEmptyState,
@@ -18,23 +19,19 @@ import {
 } from "@/components/states/list-states"
 import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import { useQueryParam } from "@/hooks/use-query-param"
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { bannersApi } from "@/lib/api/endpoints"
 import { getErrorMessage } from "@/lib/api/error-message"
 import { PERMISSIONS } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query/keys"
 import type { BannerOut } from "@/lib/api/types"
-
-const ALL = "__all__"
-const PLACEMENTS = ["home_hero", "home_promo", "category_top", "checkout_strip"]
 
 export default function BannersPage() {
   return (
@@ -50,14 +47,11 @@ function BannersContent() {
   const locale = useLocale()
   const queryClient = useQueryClient()
 
-  const [placementParam, setPlacementParam] = useQueryParam("placement")
-  const placement = placementParam ?? ALL
-
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<BannerOut | undefined>()
   const [deactivating, setDeactivating] = useState<BannerOut | undefined>()
 
-  const listParams = { placement: placement === ALL ? null : placement, is_active: null }
+  const listParams = { placement: "home_hero", is_active: null }
   const bannersQuery = useQuery({
     queryKey: queryKeys.banners.list(listParams),
     queryFn: ({ signal }) =>
@@ -108,23 +102,6 @@ function BannersContent() {
         }
       />
 
-      <Select
-        value={placement}
-        onValueChange={(v) => setPlacementParam(v === ALL ? null : v)}
-      >
-        <SelectTrigger className="w-64">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={ALL}>{t("allPlacements")}</SelectItem>
-          {PLACEMENTS.map((p) => (
-            <SelectItem key={p} value={p}>
-              {t(`placements.${p}`)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-
       {bannersQuery.isLoading ? (
         <ListLoadingSkeleton />
       ) : bannersQuery.isError ? (
@@ -132,52 +109,61 @@ function BannersContent() {
       ) : banners.length === 0 ? (
         <ListEmptyState title={t("empty")} />
       ) : (
-        <Card>
-          <CardContent className="flex flex-col divide-y p-0">
-            {banners.map((banner) => (
-              <div
-                key={banner.id}
-                className="flex flex-wrap items-center justify-between gap-3 p-4"
-              >
-                <div className="flex min-w-0 flex-col gap-1">
-                  <span className="truncate font-medium">{headline(banner)}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {t(`placements.${banner.placement}`)} · {t("fields.sortOrder")}{" "}
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("columns.banner")}</TableHead>
+                <TableHead>{t("columns.placement")}</TableHead>
+                <TableHead>{t("columns.order")}</TableHead>
+                <TableHead>{c("status")}</TableHead>
+                <TableHead className="w-px">{c("actions")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {banners.map((banner) => (
+                <TableRow key={banner.id} className="even:bg-muted/30">
+                  <TableCell className="font-medium text-foreground">
+                    {headline(banner)}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {t("placements.home_hero")}
+                  </TableCell>
+                  <TableCell className="tabular-nums">
                     {banner.sort_order}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <StatusBadge
-                    status={banner.is_active ? "active" : "inactive"}
-                    label={banner.is_active ? c("active") : c("inactive")}
-                  />
-                  <RequirePermission permission={PERMISSIONS.cmsBannerManage}>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setEditing(banner)
-                        setFormOpen(true)
-                      }}
-                    >
-                      {c("edit")}
-                    </Button>
-                    {banner.is_active && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setDeactivating(banner)}
-                      >
-                        {c("deactivate")}
-                      </Button>
-                    )}
-                  </RequirePermission>
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge
+                      status={banner.is_active ? "active" : "inactive"}
+                      label={banner.is_active ? c("active") : c("inactive")}
+                    />
+                  </TableCell>
+                  <TableCell className="w-px whitespace-nowrap">
+                    <RequirePermission permission={PERMISSIONS.cmsBannerManage}>
+                      <RowActions
+                        onEdit={() => {
+                          setEditing(banner)
+                          setFormOpen(true)
+                        }}
+                        extra={
+                          banner.is_active ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setDeactivating(banner)}
+                            >
+                              {c("deactivate")}
+                            </Button>
+                          ) : null
+                        }
+                      />
+                    </RequirePermission>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       )}
 
       {formOpen && (

@@ -66,17 +66,32 @@ export function VariantSelector({
     <div className="space-y-6">
       {options.map((option) => {
         const selectedValue = option.values.find((value) => value.id === selection[option.id]);
+        const measurements = [
+          selectedValue?.length_cm != null &&
+            t("sizeLength", { value: selectedValue.length_cm }),
+          selectedValue?.width_cm != null &&
+            t("sizeWidth", { value: selectedValue.width_cm }),
+        ].filter(Boolean);
 
         return (
           <fieldset key={option.id}>
-            <legend className="mb-3 flex w-full items-baseline justify-between gap-3">
+            <legend className="mb-3 flex items-baseline gap-2">
               <span className="eyebrow">{option.name}</span>
               {/* The echoed value is decoration — `aria-pressed` on the buttons
                   already conveys the selection. Left in the accessible name it
                   makes the legend read "Size52" before every single option. */}
               {selectedValue && (
                 <span aria-hidden="true" className="text-xs text-ink-500">
-                  {selectedValue.name}
+                  — {selectedValue.name}
+                </span>
+              )}
+              {/* Staff-set badge on the chosen value ("New", "Limited"). Shown
+                  here rather than on each button: the swatch row is a grid of
+                  circles with nowhere for text, and a pill on every value would
+                  drown the values themselves. */}
+              {selectedValue?.tag && (
+                <span className="rounded-full bg-gold-100 px-2 py-0.5 text-2xs font-medium text-gold-800">
+                  {selectedValue.tag}
                 </span>
               )}
             </legend>
@@ -89,9 +104,16 @@ export function VariantSelector({
                   exists && candidates.every((v) => v.stock_state === "out_of_stock");
                 const isSelected = selection[option.id] === value.id;
 
-                const label = `${value.name}${
-                  !exists ? ` — ${t("unavailableCombination")}` : ""
-                }`;
+                // A sold-out option stays clickable on purpose. Disabling it
+                // would make it indistinguishable from a combination that was
+                // never built, and the shopper would get no explanation —
+                // selecting it surfaces the out-of-stock panel instead.
+                const suffix = !exists
+                  ? ` — ${t("unavailableCombination")}`
+                  : allSoldOut
+                    ? ` — ${t("outOfStockOption")}`
+                    : "";
+                const label = `${value.name}${suffix}`;
 
                 if (option.input_type === "swatch") {
                   return (
@@ -137,6 +159,7 @@ export function VariantSelector({
                       onClick={() => exists && onSelect(option.id, value.id)}
                       disabled={!exists}
                       aria-pressed={isSelected}
+                      title={label}
                       className={cn(
                         "tabular relative min-w-14 border px-4 py-2.5 text-sm transition-colors",
                         isSelected
@@ -148,14 +171,21 @@ export function VariantSelector({
                       )}
                     >
                       {value.name}
-                      <span className="sr-only">
-                        {!exists ? ` — ${t("unavailableCombination")}` : ""}
-                      </span>
+                      <span className="sr-only">{suffix}</span>
                     </button>
                   </li>
                 );
               })}
             </ul>
+
+            {/* The garment measurements the chosen size stands for. Lives
+                under the buttons rather than inside them so the row of sizes
+                stays scannable. */}
+            {measurements.length > 0 && (
+              <p className="mt-2.5 text-xs text-ink-500">
+                {measurements.join(" · ")}
+              </p>
+            )}
           </fieldset>
         );
       })}

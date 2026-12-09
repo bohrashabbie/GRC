@@ -7,10 +7,10 @@ import { toast } from "sonner"
 
 import { Breadcrumbs } from "@/components/breadcrumbs"
 import { ConfirmDialog } from "@/components/confirm-dialog"
-import { MenuFormDialog } from "@/components/menus/menu-form-dialog"
 import { MenuItemFormDialog } from "@/components/menus/menu-item-form-dialog"
 import { PageHeader } from "@/components/page-header"
 import { RequirePermission } from "@/components/permission/require-permission"
+import { RowActions } from "@/components/row-actions"
 import { RequireRoutePermission } from "@/components/permission/require-route-permission"
 import {
   ListEmptyState,
@@ -20,11 +20,19 @@ import {
 import { StatusBadge } from "@/components/status-badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { menusApi } from "@/lib/api/endpoints"
 import { getErrorMessage } from "@/lib/api/error-message"
 import { PERMISSIONS } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query/keys"
-import type { MenuItemOut, MenuOut } from "@/lib/api/types"
+import type { MenuItemOut } from "@/lib/api/types"
 
 export default function MenusPage() {
   return (
@@ -38,14 +46,22 @@ function MenusContent() {
   const t = useTranslations("menus")
   const c = useTranslations("common")
   const locale = useLocale()
-  const queryClient = useQueryClient()
 
-  const [menuFormOpen, setMenuFormOpen] = useState(false)
-  const [editingMenu, setEditingMenu] = useState<MenuOut | undefined>()
-  const [itemForm, setItemForm] = useState<
-    { menu: MenuOut; item?: MenuItemOut } | undefined
-  >()
-  const [removingItem, setRemovingItem] = useState<MenuItemOut | undefined>()
+  const queryClient = useQueryClient()
+  const [editingItem, setEditingItem] = useState<MenuItemOut | undefined>()
+  const [creatingIn, setCreatingIn] = useState<number | null>(null)
+  const [deletingItem, setDeletingItem] = useState<MenuItemOut | null>(null)
+
+  async function handleDeleteItem(item: MenuItemOut) {
+    try {
+      await menusApi.deleteItem(item.id)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.menus.all })
+      toast.success(t("itemDeleted"))
+    } catch (error) {
+      toast.error(getErrorMessage(error, c("unknownError")))
+      throw error
+    }
+  }
 
   const menusQuery = useQuery({
     queryKey: queryKeys.menus.list(),
@@ -69,7 +85,7 @@ function MenusContent() {
   }
 
   /** Top-level entries in order, each followed by its children. */
-  function ordered(menu: MenuOut): { item: MenuItemOut; depth: number }[] {
+  function ordered(menu: (typeof menus)[number]): { item: MenuItemOut; depth: number }[] {
     const byParent = new Map<number | null, MenuItemOut[]>()
     for (const item of menu.items) {
       const list = byParent.get(item.parent_id) ?? []
@@ -89,39 +105,11 @@ function MenusContent() {
     return rows
   }
 
-  async function confirmRemoveItem() {
-    if (!removingItem) return
-    try {
-      await menusApi.deactivateItem(removingItem.id)
-      await queryClient.invalidateQueries({ queryKey: queryKeys.menus.all })
-      toast.success(t("itemDeactivated"))
-    } catch (error) {
-      toast.error(getErrorMessage(error, c("unknownError")))
-    } finally {
-      setRemovingItem(undefined)
-    }
-  }
-
   return (
     <div className="flex flex-col gap-6">
       <Breadcrumbs items={[{ label: t("title") }]} />
 
-      <PageHeader
-        title={t("title")}
-        description={t("description")}
-        action={
-          <RequirePermission permission={PERMISSIONS.cmsMenuManage}>
-            <Button
-              onClick={() => {
-                setEditingMenu(undefined)
-                setMenuFormOpen(true)
-              }}
-            >
-              {t("newMenu")}
-            </Button>
-          </RequirePermission>
-        }
-      />
+      <PageHeader title={t("title")} description={t("description")} />
 
       {menusQuery.isLoading ? (
         <ListLoadingSkeleton />
@@ -144,21 +132,9 @@ function MenusContent() {
                     />
                   </div>
                   <RequirePermission permission={PERMISSIONS.cmsMenuManage}>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setEditingMenu(menu)
-                          setMenuFormOpen(true)
-                        }}
-                      >
-                        {c("edit")}
-                      </Button>
-                      <Button size="sm" onClick={() => setItemForm({ menu })}>
-                        {t("newItem")}
-                      </Button>
-                    </div>
+                    <Button size="sm" onClick={() => setCreatingIn(menu.id)}>
+                      {t("newItem")}
+                    </Button>
                   </RequirePermission>
                 </CardHeader>
 
@@ -168,54 +144,55 @@ function MenusContent() {
                       {t("noItems")}
                     </p>
                   ) : (
-                    <div className="flex flex-col divide-y">
-                      {rows.map(({ item, depth }) => (
-                        <div
-                          key={item.id}
-                          className="flex flex-wrap items-center justify-between gap-3 px-6 py-3"
-                        >
-                          <div
-                            className="flex min-w-0 flex-col gap-0.5"
-                            style={{ paddingInlineStart: depth * 20 }}
-                          >
-                            <span className="truncate text-sm font-medium">
-                              {labelOf(item)}
-                              {item.badge_code && (
-                                <span className="ms-2 rounded bg-muted px-1.5 py-0.5 text-xs">
-                                  {item.badge_code}
-                                </span>
-                              )}
-                            </span>
-                            <span className="text-xs text-muted-foreground">
-                              {destination(item)}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            {!item.is_active && (
-                              <StatusBadge status="inactive" label={c("inactive")} />
-                            )}
-                            <RequirePermission permission={PERMISSIONS.cmsMenuManage}>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setItemForm({ menu, item })}
-                              >
-                                {c("edit")}
-                              </Button>
-                              {item.is_active && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => setRemovingItem(item)}
+                    <div className="overflow-x-auto border-t border-border">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>{t("columns.item")}</TableHead>
+                            <TableHead>{t("columns.destination")}</TableHead>
+                            <TableHead>{c("status")}</TableHead>
+                            <TableHead className="w-px">{c("actions")}</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {rows.map(({ item, depth }) => (
+                            <TableRow key={item.id} className="even:bg-muted/30">
+                              <TableCell className="font-medium text-foreground">
+                                <span
+                                  className="flex items-center gap-2"
+                                  style={{ paddingInlineStart: depth * 20 }}
                                 >
-                                  {c("deactivate")}
-                                </Button>
-                              )}
-                            </RequirePermission>
-                          </div>
-                        </div>
-                      ))}
+                                  {labelOf(item)}
+                                  {item.badge_code && (
+                                    <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-normal">
+                                      {item.badge_code}
+                                    </span>
+                                  )}
+                                </span>
+                              </TableCell>
+                              <TableCell className="text-muted-foreground">
+                                {destination(item)}
+                              </TableCell>
+                              <TableCell>
+                                <StatusBadge
+                                  status={item.is_active ? "active" : "inactive"}
+                                  label={item.is_active ? c("active") : c("inactive")}
+                                />
+                              </TableCell>
+                              <TableCell className="w-px whitespace-nowrap">
+                                <RequirePermission
+                                  permission={PERMISSIONS.cmsMenuManage}
+                                >
+                                  <RowActions
+                                    onEdit={() => setEditingItem(item)}
+                                    onDelete={() => setDeletingItem(item)}
+                                  />
+                                </RequirePermission>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
                     </div>
                   )}
                 </CardContent>
@@ -225,34 +202,39 @@ function MenusContent() {
         </div>
       )}
 
-      {menuFormOpen && (
-        <MenuFormDialog
-          key={editingMenu?.id ?? "new"}
-          menu={editingMenu}
-          open={menuFormOpen}
-          onOpenChange={setMenuFormOpen}
-        />
-      )}
-
-      {itemForm && (
+      {editingItem && (
         <MenuItemFormDialog
-          key={itemForm.item?.id ?? `new-${itemForm.menu.id}`}
-          menu={itemForm.menu}
-          item={itemForm.item}
+          key={editingItem.id}
+          menuId={editingItem.menu_id}
+          item={editingItem}
+          siblings={
+            menus.find((m) => m.id === editingItem.menu_id)?.items ?? []
+          }
           open
-          onOpenChange={(open) => !open && setItemForm(undefined)}
+          onOpenChange={(open) => !open && setEditingItem(undefined)}
         />
       )}
 
-      <ConfirmDialog
-        open={!!removingItem}
-        onOpenChange={(open) => !open && setRemovingItem(undefined)}
-        title={t("deactivateItemTitle")}
-        description={t("deactivateItemDescription", {
-          name: removingItem ? labelOf(removingItem) : "",
-        })}
-        onConfirm={confirmRemoveItem}
-      />
+      {creatingIn !== null && (
+        <MenuItemFormDialog
+          key={`new-${creatingIn}`}
+          menuId={creatingIn}
+          siblings={menus.find((m) => m.id === creatingIn)?.items ?? []}
+          open
+          onOpenChange={(open) => !open && setCreatingIn(null)}
+        />
+      )}
+
+      {deletingItem && (
+        <ConfirmDialog
+          open={!!deletingItem}
+          onOpenChange={(open) => !open && setDeletingItem(null)}
+          title={t("deleteItemTitle", { label: labelOf(deletingItem) })}
+          description={t("deleteItemDescription")}
+          confirmLabel={c("delete")}
+          onConfirm={() => handleDeleteItem(deletingItem)}
+        />
+      )}
     </div>
   )
 }

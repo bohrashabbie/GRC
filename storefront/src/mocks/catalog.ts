@@ -114,6 +114,8 @@ function toCategoryNode(raw: RawCategory, locale: LocaleCode): CategoryNode {
     name: raw.name[locale],
     image: raw.image ? img(raw.image, raw.name[locale]) : null,
     product_count: raw.count,
+    // The fixtures stand in for a shop that shows all its departments.
+    show_on_home: true,
     children: (raw.children ?? []).map((child) => toCategoryNode(child, locale)),
   };
 }
@@ -159,6 +161,17 @@ const COLOURS: Record<string, { name: Bilingual; hex: string }> = {
 };
 
 const SIZES = ["52", "54", "56", "58", "60", "62", "64"];
+
+/** Garment measurements per size, matching the size-guide page's table. */
+const SIZE_MEASUREMENTS: Record<string, { length_cm: number; width_cm: number }> = {
+  "52": { length_cm: 140, width_cm: 50 },
+  "54": { length_cm: 145, width_cm: 52 },
+  "56": { length_cm: 150, width_cm: 54 },
+  "58": { length_cm: 155, width_cm: 56 },
+  "60": { length_cm: 160, width_cm: 58 },
+  "62": { length_cm: 165, width_cm: 60 },
+  "64": { length_cm: 170, width_cm: 62 },
+};
 
 const SLEEVES: Record<string, Bilingual> = {
   cuff: t("كبك", "Cuff"),
@@ -365,7 +378,7 @@ function toProductCard(raw: RawProduct, locale: LocaleCode): ProductCard {
     id: raw.slug,
     slug: raw.slug,
     name: raw.name[locale],
-    brand: { id: "grc", slug: "grc", name: "GRC" },
+    brand: { id: "grc", slug: "grc", name: "GR8" },
     primary_image: img(raw.image, raw.name[locale]),
     hover_image: img(raw.image + 1, raw.name[locale]),
     price: raw.price,
@@ -391,18 +404,35 @@ export function fixtureProducts(locale: LocaleCode): ProductCard[] {
 
 export interface ListQuery {
   category?: string;
+  /** Merchandising collection: best_sellers | new_arrivals | offers | featured. */
+  collection?: string;
+  /** Brand slug, when the listing is a brand's own page. */
+  brand?: string;
   q?: string;
   colour?: string[];
   size?: string[];
   season?: string[];
+  /** Any other option the shop has, keyed by that option's code. Colour and
+   *  size keep their own fields because their URLs predate this. */
+  options?: Record<string, string[]>;
   minPrice?: number;
   maxPrice?: number;
   sort?: string;
   cursor?: string | null;
 }
 
+/** Mirrors the API's collection membership so the fallback shows the same set. */
+function inCollection(raw: RawProduct, code: string): boolean {
+  if (code === "best_sellers") return raw.badges.includes("best_seller");
+  if (code === "offers") return raw.compareAt !== undefined;
+  // new_arrivals and featured are an ordering / an editorial flag the fixtures
+  // do not model, so every product qualifies.
+  return true;
+}
+
 function matches(raw: RawProduct, query: ListQuery, locale: LocaleCode): boolean {
   if (query.category && !raw.categories.includes(query.category)) return false;
+  if (query.collection && !inCollection(raw, query.collection)) return false;
 
   if (query.q) {
     const needle = query.q.toLowerCase();
@@ -512,7 +542,7 @@ export function fixtureProductList(query: ListQuery, locale: LocaleCode): Produc
   // the facet filters themselves are applied — otherwise selecting one colour
   // would zero out the counts for every other colour.
   const scoped = RAW_PRODUCTS.filter((raw) =>
-    matches(raw, { category: query.category, q: query.q }, locale),
+    matches(raw, { category: query.category, collection: query.collection, q: query.q }, locale),
   );
   const filtered = sortProducts(
     scoped.filter((raw) => matches(raw, query, locale)),
@@ -561,7 +591,13 @@ function buildOptions(raw: RawProduct, locale: LocaleCode): ProductOption[] {
       code: "size",
       name: locale === "ar" ? "المقاس" : "Size",
       input_type: "button",
-      values: SIZES.map((size) => ({ id: `size-${size}`, name: size, hex: null, image: null })),
+      values: SIZES.map((size) => ({
+        id: `size-${size}`,
+        name: size,
+        hex: null,
+        image: null,
+        ...SIZE_MEASUREMENTS[size],
+      })),
     });
     options.push({
       id: "sleeve",
@@ -646,7 +682,7 @@ export function fixtureProductDetail(slug: string, locale: LocaleCode): ProductD
     slug: raw.slug,
     name: raw.name[locale],
     description_html: description,
-    brand: { id: "grc", slug: "grc", name: "GRC" },
+    brand: { id: "grc", slug: "grc", name: "GR8" },
     breadcrumbs: [
       ...path.map((node) => ({ slug: node.slug, name: node.name })),
       ...(leaf ? [{ slug: leaf.slug, name: leaf.name }] : []),

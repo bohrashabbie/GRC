@@ -1,13 +1,14 @@
 "use client";
 
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 
 import { useCart } from "./cart-provider";
 import { CartTotalsBlock, FreeShippingBar } from "./cart-totals";
-import { Link } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
-import type { Locale } from "@/i18n/routing";
-import { formatPrice } from "@/lib/format";
+import { useSession } from "@/components/account/session-provider";
+import { useFormatPrice } from "@/components/currency/currency-provider";
+import { imageProps } from "@/lib/images";
 
 /**
  * Full-page cart. Shares the totals and free-shipping components with the
@@ -15,8 +16,15 @@ import { formatPrice } from "@/lib/format";
  */
 export function CartPageView() {
   const t = useTranslations("cart");
-  const locale = useLocale() as Locale;
+  const formatPrice = useFormatPrice();
+  const router = useRouter();
+  const { requireLogin } = useSession();
   const { cart, isLoading, setQuantity, removeItem } = useCart();
+
+  function onCheckout() {
+    if (!requireLogin("checkout")) return;
+    router.push("/checkout");
+  }
 
   if (isLoading) {
     return <p className="py-24 text-center text-sm text-ink-400">…</p>;
@@ -27,7 +35,7 @@ export function CartPageView() {
       <div className="py-24 text-center">
         <p className="font-display text-h2 text-ink-900">{t("empty")}</p>
         <Link
-          href="/c/thobes"
+          href="/c"
           className="mt-6 inline-flex h-12 items-center rounded-xs bg-palm-600 px-6 text-sm font-medium text-sand-50 transition-colors hover:bg-palm-700"
         >
           {t("emptyAction")}
@@ -44,7 +52,7 @@ export function CartPageView() {
             <Link href={`/p/${line.product_slug}`} className="block w-24 shrink-0 bg-sand-100 sm:w-32">
               {line.image && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={line.image.url} alt="" className="aspect-[2/3] w-full object-cover" />
+                <img {...imageProps(line.image, "96px")} alt="" className="aspect-[2/3] w-full object-cover" />
               )}
             </Link>
 
@@ -58,10 +66,6 @@ export function CartPageView() {
               {line.options_label && (
                 <p className="text-2xs text-ink-400">{line.options_label}</p>
               )}
-              <p className="tabular text-2xs text-ink-400" dir="ltr">
-                {line.sku}
-              </p>
-
               {line.stock_state === "out_of_stock" && (
                 <p className="text-2xs text-brick-600">{t("lineSoldOut")}</p>
               )}
@@ -84,11 +88,11 @@ export function CartPageView() {
 
             <div className="shrink-0 text-end">
               <p className="tabular text-sm font-semibold text-ink-900">
-                {formatPrice(line.line_total, locale)}
+                {formatPrice(line.line_total)}
               </p>
               {line.quantity > 1 && (
                 <p className="tabular mt-1 text-2xs text-ink-400">
-                  {formatPrice(line.unit_price, locale)}
+                  {formatPrice(line.unit_price)}
                 </p>
               )}
             </div>
@@ -101,12 +105,13 @@ export function CartPageView() {
           <FreeShippingBar cart={cart} />
           <div className="p-5">
             <CartTotalsBlock cart={cart} />
-            <Link
-              href="/checkout"
-              className="mt-5 flex h-13 items-center justify-center rounded-xs bg-palm-600 text-sm font-medium text-sand-50 transition-colors hover:bg-palm-700"
+            <button
+              type="button"
+              onClick={onCheckout}
+              className="mt-5 flex h-13 w-full items-center justify-center rounded-xs bg-palm-600 text-sm font-medium text-sand-50 transition-colors hover:bg-palm-700"
             >
               {t("checkout")}
-            </Link>
+            </button>
           </div>
         </div>
       </aside>

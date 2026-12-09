@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 
 import { ProfileForm } from "@/components/account/profile-form";
+import { requireCustomer } from "@/lib/require-customer";
+import type { Locale } from "@/i18n/routing";
 
 type PageProps = { params: Promise<{ locale: string }> };
 
@@ -15,5 +17,6 @@ export default async function ProfilePage({ params }: PageProps) {
   const { locale } = await params;
   setRequestLocale(locale);
 
-  return <ProfileForm />;
+  const customer = await requireCustomer(locale as Locale);
+  return <ProfileForm customer={customer} />;
 }

@@ -8,6 +8,7 @@ from app.database import get_db
 from app.deps import require
 from app.models.catalog import Brand
 from app.schemas.catalog import BrandCreate, BrandOut, BrandUpdate
+from app.schemas.common import DeletionResultOut
 from app.services import catalog_service
 from app.utils import paginate
 
@@ -34,12 +35,15 @@ def list_brands(
     if is_active is not None:
         stmt = stmt.where(Brand.is_active == is_active)
     items, next_cursor = paginate(db, stmt, Brand, cursor, limit)
+    catalog_service.attach_brand_logo_keys(db, items)
     return {"items": [BrandOut.model_validate(b) for b in items], "next_cursor": next_cursor}
 
 
 @router.get("/{brand_id}", response_model=BrandOut)
 def get_brand(brand_id: int, db: Session = Depends(get_db), _user=Depends(require("catalog.view"))) -> Brand:
-    return catalog_service.get_brand(db, brand_id)
+    brand = catalog_service.get_brand(db, brand_id)
+    catalog_service.attach_brand_logo_keys(db, [brand])
+    return brand
 
 
 @router.patch("/{brand_id}", response_model=BrandOut)
@@ -49,11 +53,14 @@ def update_brand(
     return catalog_service.update_brand(db, brand_id, payload)
 
 
-@router.delete("/{brand_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
-def deactivate_brand(
-    brand_id: int, db: Session = Depends(get_db), _user=Depends(require("catalog.manage"))
-) -> None:
-    catalog_service.deactivate_brand(db, brand_id)
+@router.delete("/{brand_id}", response_model=DeletionResultOut)
+def delete_brand(
+    brand_id: int, db: Session = Depends(get_db), user=Depends(require("catalog.manage"))
+) -> DeletionResultOut:
+    """Removes the brand, or deactivates it when products still use it. The
+    response says which, so the admin can explain the fallback."""
+    result = catalog_service.delete_brand(db, brand_id, actor_user_id=user.id)
+    return DeletionResultOut(mode=result.mode, blockers=result.blockers)
 
 
 # Permission keys used by this router: catalog.view, catalog.manage

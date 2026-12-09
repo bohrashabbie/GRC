@@ -1,23 +1,35 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 
-import { Link } from "@/i18n/navigation";
+import { Link, useRouter } from "@/i18n/navigation";
 import { useCart } from "./cart-provider";
 import { CartTotalsBlock, FreeShippingBar } from "./cart-totals";
 import { CloseIcon } from "@/components/ui/icons";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
-import type { Locale } from "@/i18n/routing";
-import { formatPrice } from "@/lib/format";
+import { useSession } from "@/components/account/session-provider";
+import { useFormatPrice } from "@/components/currency/currency-provider";
 import { cn } from "@/lib/utils";
+import { imageProps } from "@/lib/images";
 
 export function CartDrawer() {
   const t = useTranslations("cart");
   const tCommon = useTranslations("common");
-  const locale = useLocale() as Locale;
+  const formatPrice = useFormatPrice();
+  const router = useRouter();
+  const { requireLogin } = useSession();
   const { cart, isOpen, close, setQuantity, removeItem, applyCoupon, removeCoupon, couponError } =
     useCart();
+
+  function onCheckout() {
+    // Close first regardless of outcome — the login prompt (if it opens)
+    // should appear over the page, not stacked on top of the still-open
+    // drawer.
+    close();
+    if (!requireLogin("checkout")) return;
+    router.push("/checkout");
+  }
 
   const [couponInput, setCouponInput] = useState("");
 
@@ -82,7 +94,7 @@ export function CartDrawer() {
           <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
             <p className="text-sm text-ink-500">{t("empty")}</p>
             <Link
-              href="/c/thobes"
+              href="/c"
               onClick={close}
               className="inline-flex h-11 items-center rounded-xs bg-palm-600 px-6 text-sm font-medium text-sand-50"
             >
@@ -104,7 +116,7 @@ export function CartDrawer() {
                     {line.image && (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={line.image.url}
+                        {...imageProps(line.image, "80px")}
                         alt=""
                         className="aspect-[2/3] w-full object-cover"
                       />
@@ -139,7 +151,7 @@ export function CartDrawer() {
                         onChange={(next) => void setQuantity(line.variant_id, next)}
                       />
                       <span className="tabular text-sm font-semibold text-ink-900">
-                        {formatPrice(line.line_total, locale)}
+                        {formatPrice(line.line_total)}
                       </span>
                     </div>
 
@@ -181,7 +193,7 @@ export function CartDrawer() {
                       onChange={(event) => setCouponInput(event.currentTarget.value)}
                       placeholder={t("couponPlaceholder")}
                       aria-label={t("couponPlaceholder")}
-                      aria-invalid={couponError}
+                      aria-invalid={couponError !== null}
                       className="h-11 min-w-0 flex-1 rounded-xs border border-hairline-strong bg-surface px-3 text-sm uppercase placeholder:normal-case placeholder:text-ink-400 focus:border-gold-500 focus:outline-none"
                     />
                     <button
@@ -192,20 +204,25 @@ export function CartDrawer() {
                     </button>
                   </div>
                   {couponError && (
-                    <p className="mt-1.5 text-2xs text-brick-600">{t("couponInvalid")}</p>
+                    // The API's own reason where it gave one — "this code has
+                    // expired", "spend KWD 10 to use it" — since "isn't valid"
+                    // leaves the shopper with nothing to act on.
+                    <p className="mt-1.5 text-2xs text-brick-600">
+                      {couponError === "invalid" ? t("couponInvalid") : couponError}
+                    </p>
                   )}
                 </form>
               )}
 
               <CartTotalsBlock cart={cart} />
 
-              <Link
-                href="/checkout"
-                onClick={close}
-                className="flex h-13 items-center justify-center rounded-xs bg-palm-600 text-sm font-medium text-sand-50 transition-colors hover:bg-palm-700"
+              <button
+                type="button"
+                onClick={onCheckout}
+                className="flex h-13 w-full items-center justify-center rounded-xs bg-palm-600 px-6 text-sm font-medium text-sand-50 transition-colors hover:bg-palm-700"
               >
                 {t("checkout")}
-              </Link>
+              </button>
               <button
                 type="button"
                 onClick={close}

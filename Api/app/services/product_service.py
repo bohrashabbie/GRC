@@ -9,9 +9,16 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session, selectinload
 
-from app.middleware.error import BusinessRuleError, NotFoundError
-from app.models.catalog import Product, ProductCategory, ProductTranslation, Variant
-from app.services import audit_service
+from app.middleware.error import BusinessRuleError, ConflictError, NotFoundError
+from app.models.catalog import (
+    Media,
+    Product,
+    ProductCategory,
+    ProductMedia,
+    ProductTranslation,
+    Variant,
+)
+from app.services import audit_service, catalog_service, inventory_service
 from app.utils import slugify
 
 
@@ -32,12 +39,114 @@ def _set_derived_fields(product: Product) -> Product:
     return product
 
 
+def attach_primary_image_keys(db: Session, products: list[Product]) -> None:
+    """Storage key of each product's primary gallery image, for the list
+    thumbnail. Primary first, then sort order — the same ordering the storefront
+    card uses, so the admin thumbnail is the image shoppers actually see."""
+    product_ids = [product.id for product in products]
+    for product in products:
+        product.primary_image_key = None
+    if not product_ids:
+        return
+
+    rows = (
+        db.query(ProductMedia.product_id, Media.storage_key)
+        .join(Media, Media.id == ProductMedia.media_id)
+        .filter(ProductMedia.product_id.in_(product_ids))
+        .order_by(
+            ProductMedia.product_id,
+            ProductMedia.is_primary.desc(),
+            ProductMedia.sort_order,
+            ProductMedia.id,
+        )
+        .all()
+    )
+    first: dict[int, str] = {}
+    for product_id, key in rows:
+        first.setdefault(product_id, key)
+    for product in products:
+        product.primary_image_key = first.get(product.id)
+
+
+def attach_stock_totals(db: Session, products: list[Product]) -> None:
+    """Total stock across each product's active variants, plus the badge state,
+    for the list page's stock column. One query for the whole page rather than
+    one per row.
+
+    The state is worst-of: a product whose variants are 40 and 0 reads as out
+    of stock, because one of the things a shopper can pick genuinely is. Same
+    for low — the column exists to surface exactly that.
+    """
+    variant_ids = [
+        variant.id for product in products for variant in product.variants if variant.is_active
+    ]
+    quantities = inventory_service.stock_map(db, variant_ids)
+
+    for product in products:
+        active = [variant for variant in product.variants if variant.is_active]
+        product.stock_quantity = sum(quantities.get(variant.id, 0) for variant in active)
+        states = {
+            inventory_service.stock_state(
+                quantities.get(variant.id, 0),
+                variant.low_stock_threshold,
+                product.track_inventory,
+            )
+            for variant in active
+        }
+        product.stock_state = (
+            "out_of_stock" if "out_of_stock" in states
+            else "low_stock" if "low_stock" in states
+            else "in_stock"
+        )
+
+
+def _slug_holder(db: Session, locale: str, slug: str, product_id: int) -> Product | None:
+    """The other product already using this slug in this locale, if any.
+    Deleted products count: they are soft-deleted, so their translation rows
+    — and the unique (locale, slug) they hold — are still there."""
+    return (
+        db.query(Product)
+        .join(ProductTranslation, ProductTranslation.product_id == Product.id)
+        .filter(
+            ProductTranslation.locale == locale,
+            ProductTranslation.slug == slug,
+            ProductTranslation.product_id != product_id,
+        )
+        .first()
+    )
+
+
+def _resolve_slug(db: Session, t_in, product_id: int) -> str:
+    """A typed slug is used as-is and refused clearly if another product has
+    it. A slug derived from the name takes the first free one of slug, slug-2,
+    slug-3 … — two products may share a name, and a deleted product must not
+    keep a name off-limits for good."""
+    if t_in.slug:
+        holder = _slug_holder(db, t_in.locale, t_in.slug, product_id)
+        if holder is not None:
+            where = "a deleted product" if holder.status == "deleted" else f"product #{holder.id}"
+            raise ConflictError(
+                f"The {t_in.locale} slug '{t_in.slug}' is already used by {where}.",
+                code="slug_taken",
+                details={"locale": t_in.locale, "slug": t_in.slug, "product_id": holder.id},
+            )
+        return t_in.slug
+
+    base = slugify(t_in.name, t_in.locale) or "product"
+    candidate = base
+    suffix = 2
+    while _slug_holder(db, t_in.locale, candidate, product_id) is not None:
+        candidate = f"{base}-{suffix}"
+        suffix += 1
+    return candidate
+
+
 def _sync_product_translations(db: Session, existing: list[ProductTranslation], translations_in, product_id: int) -> None:
     existing_by_locale = {t.locale: t for t in existing}
     seen = set()
     for t_in in translations_in:
         seen.add(t_in.locale)
-        slug = t_in.slug or slugify(t_in.name, t_in.locale)
+        slug = _resolve_slug(db, t_in, product_id)
         if t_in.locale in existing_by_locale:
             row = existing_by_locale[t_in.locale]
             row.name = t_in.name
@@ -84,7 +193,25 @@ def get_product_category_ids(db: Session, product_id: int) -> list[int]:
     return [r[0] for r in rows]
 
 
+def _assert_known_product_type(db: Session, product_type: str) -> None:
+    """A product's type has to be one the shop actually keeps.
+
+    The list used to be a tuple in the source; it is a table staff edit now, so
+    the check reads that table. Retired types are refused for new products
+    while the products already carrying one are left alone — the column is text
+    on purpose.
+    """
+    codes = catalog_service.active_product_type_codes(db)
+    if product_type not in codes:
+        raise BusinessRuleError(
+            f"Unknown product type '{product_type}'.",
+            code="unknown_product_type",
+            details={"allowed": sorted(codes)},
+        )
+
+
 def create_product(db: Session, data, actor_user_id: int | None) -> Product:
+    _assert_known_product_type(db, data.product_type)
     product = Product(
         brand_id=data.brand_id,
         product_type=data.product_type,
@@ -93,6 +220,7 @@ def create_product(db: Session, data, actor_user_id: int | None) -> Product:
         tax_class=data.tax_class,
         is_featured=data.is_featured,
         is_best_seller=data.is_best_seller,
+        track_inventory=data.track_inventory,
         rating_count=0,
     )
     db.add(product)
@@ -143,6 +271,7 @@ def _load(db: Session, product_id: int) -> Product:
 def get_product(db: Session, product_id: int) -> Product:
     product = _load(db, product_id)
     product.category_ids = get_product_category_ids(db, product_id)
+    attach_stock_totals(db, [product])
     return _set_derived_fields(product)
 
 
@@ -152,9 +281,18 @@ def update_product(db: Session, product_id: int, data, actor_user_id: int | None
     proposed = {}
     if "brand_id" in data.model_fields_set:
         proposed["brand_id"] = data.brand_id
-    for field in ("product_type", "base_price", "tax_class", "is_featured", "is_best_seller"):
+    for field in (
+        "product_type",
+        "base_price",
+        "tax_class",
+        "is_featured",
+        "is_best_seller",
+        "track_inventory",
+    ):
         if field in data.model_fields_set and (value := getattr(data, field)) is not None:
             proposed[field] = value
+    if "product_type" in proposed:
+        _assert_known_product_type(db, proposed["product_type"])
     before, after = audit_service.diff_changed_fields(product, proposed)
     if "base_price" in proposed:
         new_base_price = Decimal(proposed["base_price"])
@@ -198,6 +336,38 @@ def update_product(db: Session, product_id: int, data, actor_user_id: int | None
     return _set_derived_fields(product)
 
 
+def set_product_stock(db: Session, product_id: int, items, actor_user_id: int | None) -> Product:
+    """Apply the product form's stock column in one transaction.
+
+    Editing these numbers here is the only way an admin changes stock — there
+    is no adjustment modal and no separate stock screen in this flow. Each
+    quantity still lands as a movement through inventory_service, so the ledger
+    stays complete and Hard Rule 2 holds.
+    """
+    product = _load(db, product_id)
+    owned = {variant.id for variant in product.variants}
+
+    foreign = [item.variant_id for item in items if item.variant_id not in owned]
+    if foreign:
+        raise BusinessRuleError(
+            "Those variants do not belong to this product.",
+            code="variant_not_on_product",
+            details={"variant_ids": foreign},
+        )
+
+    # Ascending variant_id for the same deadlock reason checkout sorts its
+    # lines (Hard Rule 3) — two admins saving overlapping products would
+    # otherwise be able to lock the same rows in opposite orders.
+    for item in sorted(items, key=lambda i: i.variant_id):
+        inventory_service.set_stock(db, item.variant_id, item.stock_quantity, actor_user_id)
+
+    db.commit()
+    db.refresh(product)
+    product.category_ids = get_product_category_ids(db, product.id)
+    attach_stock_totals(db, [product])
+    return _set_derived_fields(product)
+
+
 def update_product_status(db: Session, product_id: int, new_status: str, actor_user_id: int | None) -> Product:
     product = _load(db, product_id)
     before_status = product.status
@@ -218,3 +388,30 @@ def update_product_status(db: Session, product_id: int, new_status: str, actor_u
     db.refresh(product)
     product.category_ids = get_product_category_ids(db, product.id)
     return _set_derived_fields(product)
+
+
+def delete_product(db: Session, product_id: int, actor_user_id: int | None) -> None:
+    """Soft-delete: distinct from archiving. A deleted product never shows in
+    the listing again, whereas an archived one can still be filtered into
+    view. Never hard-removed — historical orders may reference it."""
+    product = _load(db, product_id)
+    proposed = {
+        "status": "deleted",
+        "is_featured": False,
+        "is_best_seller": False,
+    }
+    before, after = audit_service.diff_changed_fields(product, proposed)
+    for field, value in proposed.items():
+        setattr(product, field, value)
+
+    if before:
+        audit_service.record(
+            db,
+            actor_user_id=actor_user_id,
+            action="product.delete",
+            entity_type="product",
+            entity_id=product.id,
+            before=before,
+            after=after,
+        )
+    db.commit()

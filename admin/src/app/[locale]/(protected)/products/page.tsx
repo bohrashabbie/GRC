@@ -1,9 +1,10 @@
 "use client"
 
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 import { useFormatter, useLocale, useTranslations } from "next-intl"
 import { useState } from "react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -16,21 +17,20 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Breadcrumbs } from "@/components/breadcrumbs"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { DataTable } from "@/components/data-table"
 import { PageHeader } from "@/components/page-header"
 import { StatusBadge } from "@/components/status-badge"
 import { RequirePermission } from "@/components/permission/require-permission"
+import { RowActions } from "@/components/row-actions"
 import { RequireRoutePermission } from "@/components/permission/require-route-permission"
 import { ProductCreateDialog } from "@/components/products/product-create-dialog"
 import { useCursorList } from "@/hooks/use-cursor-list"
 import { useQueryParam } from "@/hooks/use-query-param"
-import { brandsApi, productsApi } from "@/lib/api/endpoints"
-import { formatMoney, translatedName } from "@/lib/format"
-import {
-  PRODUCT_STATUS_VALUES,
-  PRODUCT_TYPE_VALUES,
-  humanizeStatus,
-} from "@/lib/status"
+import { brandsApi, productsApi, productTypesApi } from "@/lib/api/endpoints"
+import { getErrorMessage } from "@/lib/api/error-message"
+import { formatMoney, mediaUrl, translatedLabel, translatedName } from "@/lib/format"
+import { PRODUCT_STATUS_VALUES, humanizeStatus } from "@/lib/status"
 import { PERMISSIONS } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query/keys"
 import { useRouter } from "@/i18n/navigation"
@@ -52,7 +52,9 @@ function ProductsContent() {
   const locale = useLocale()
   const format = useFormatter()
   const router = useRouter()
+  const queryClient = useQueryClient()
   const [createOpen, setCreateOpen] = useState(false)
+  const [deleting, setDeleting] = useState<ProductOut | null>(null)
 
   const [statusParam, setStatusParam] = useQueryParam("status")
   const [searchParam, setSearchParam] = useQueryParam("q")
@@ -71,6 +73,17 @@ function ProductsContent() {
     queryFn: ({ signal }) => brandsApi.list({ limit: 100, is_active: true }, signal),
   })
   const brands = brandsQuery.data?.items ?? []
+
+  // The type list is staff-managed, so it is read rather than hard-coded.
+  const productTypesQuery = useQuery({
+    queryKey: queryKeys.productTypes.list(),
+    queryFn: ({ signal }) => productTypesApi.list({}, signal),
+  })
+  const productTypes = productTypesQuery.data ?? []
+  const typeLabel = (code: string) => {
+    const match = productTypes.find((item) => item.code === code)
+    return match ? translatedLabel(match.translations, locale) : humanizeStatus(code)
+  }
 
   const list = useCursorList<ProductOut>({
     queryKey: queryKeys.products.list({
@@ -101,7 +114,39 @@ function ProductsContent() {
     return brand ? translatedName(brand.translations, locale) : `#${id}`
   }
 
+  async function handleDelete(product: ProductOut) {
+    try {
+      await productsApi.delete(product.id)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.products.all })
+      toast.success(t("deleted"))
+    } catch (error) {
+      toast.error(getErrorMessage(error, c("unknownError")))
+      throw error
+    }
+  }
+
   const columns: ColumnDef<ProductOut, unknown>[] = [
+    {
+      id: "image",
+      header: "",
+      cell: ({ row }) =>
+        row.original.primary_image_key ? (
+          // Served from the API's own origin, outside Next's image optimiser,
+          // so this stays a plain img like the rest of the admin.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={mediaUrl(row.original.primary_image_key)}
+            alt=""
+            loading="lazy"
+            className="h-11 w-11 rounded-md border border-border object-cover"
+          />
+        ) : (
+          <div
+            className="h-11 w-11 rounded-md border border-dashed border-border"
+            aria-hidden="true"
+          />
+        ),
+    },
     {
       id: "name",
       header: t("columns.name"),
@@ -123,7 +168,7 @@ function ProductsContent() {
     {
       accessorKey: "product_type",
       header: t("columns.type"),
-      cell: ({ row }) => humanizeStatus(row.original.product_type),
+      cell: ({ row }) => typeLabel(row.original.product_type),
     },
     {
       accessorKey: "status",
@@ -142,10 +187,56 @@ function ProductsContent() {
         row.original.is_on_offer ? <Badge variant="secondary">{t("offer")}</Badge> : "—",
     },
     {
+      id: "stock",
+      header: t("columns.stock"),
+      // Total across the product's variants, with the badge reflecting the
+      // worst variant rather than the total — 40 in stock is no comfort when
+      // the size the customer wants is the one at zero.
+      cell: ({ row }) => {
+        const product = row.original
+        if (!product.track_inventory) {
+          return (
+            <Badge variant="outline" className="whitespace-nowrap">
+              {t("variants.untracked")}
+            </Badge>
+          )
+        }
+        return (
+          <div className="flex items-center gap-2">
+            <span className="tabular-nums">{product.stock_quantity ?? 0}</span>
+            {product.stock_state === "out_of_stock" && (
+              <Badge variant="destructive" className="whitespace-nowrap">
+                {t("variants.outOfStock")}
+              </Badge>
+            )}
+            {product.stock_state === "low_stock" && (
+              <Badge variant="secondary" className="whitespace-nowrap">
+                {t("variants.lowStock")}
+              </Badge>
+            )}
+          </div>
+        )
+      },
+    },
+    {
       accessorKey: "created_at",
       header: t("columns.created"),
       cell: ({ row }) =>
         format.dateTime(new Date(row.original.created_at), "short"),
+    },
+    {
+      id: "actions",
+      header: c("actions"),
+      cell: ({ row }) =>
+        row.original.status !== "archived" ? (
+          <RequirePermission permission={PERMISSIONS.catalogManage}>
+            <RowActions
+              onEdit={() => router.push("/products/" + row.original.id)}
+              onDelete={() => setDeleting(row.original)}
+              deleteLabel={t("delete")}
+            />
+          </RequirePermission>
+        ) : null,
     },
   ]
 
@@ -218,9 +309,9 @@ function ProductsContent() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={ANY}>{c("all")}</SelectItem>
-            {PRODUCT_TYPE_VALUES.map((pt) => (
-              <SelectItem key={pt} value={pt}>
-                {humanizeStatus(pt)}
+            {productTypes.map((pt) => (
+              <SelectItem key={pt.id} value={pt.code}>
+                {translatedLabel(pt.translations, locale)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -260,6 +351,19 @@ function ProductsContent() {
 
       {createOpen && (
         <ProductCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
+      )}
+
+      {deleting && (
+        <ConfirmDialog
+          open={!!deleting}
+          onOpenChange={(open) => !open && setDeleting(null)}
+          title={t("deleteTitle")}
+          description={t("deleteDescription", {
+            name: translatedName(deleting.translations, locale),
+          })}
+          confirmLabel={t("delete")}
+          onConfirm={() => handleDelete(deleting)}
+        />
       )}
     </div>
   )

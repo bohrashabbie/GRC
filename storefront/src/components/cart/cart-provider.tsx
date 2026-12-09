@@ -11,7 +11,7 @@ import {
 } from "react";
 import { useLocale } from "next-intl";
 
-import { checkCoupon, rebuildCart } from "@/app/actions";
+import { checkCoupon, checkStock, rebuildCart } from "@/app/actions";
 import type { Cart, LocaleCode } from "@/types/shop";
 import type { StoredLine } from "@/lib/shop-api";
 
@@ -26,13 +26,18 @@ import type { StoredLine } from "@/lib/shop-api";
  */
 
 const STORAGE_KEY = "grc.cart.v1";
+/** Shown when the API refused a code without saying why (a network blip, or
+ *  an older build). The message it does give is always preferred. */
+const GENERIC_COUPON_ERROR = "invalid"
+
 const COUPON_KEY = "grc.cart.coupon.v1";
 
 interface CartContextValue {
   cart: Cart | null;
   isLoading: boolean;
   isOpen: boolean;
-  couponError: boolean;
+  /** Why the last code was refused, in the shopper's language. */
+  couponError: string | null;
   open: () => void;
   close: () => void;
   addItem: (variantId: string, productSlug: string, quantity?: number) => Promise<void>;
@@ -40,7 +45,7 @@ interface CartContextValue {
   removeItem: (variantId: string) => Promise<void>;
   applyCoupon: (code: string) => Promise<boolean>;
   removeCoupon: () => Promise<void>;
-  setShippingPrice: (price: string | null) => Promise<void>;
+  setShippingMethod: (methodId: string | null) => Promise<void>;
   clear: () => Promise<void>;
 }
 
@@ -69,17 +74,71 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<Cart | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isOpen, setIsOpen] = useState(false);
-  const [couponError, setCouponError] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
 
   const stored = useRef<StoredLine[]>([]);
   const coupon = useRef<string | null>(null);
-  const shippingPrice = useRef<string | null>(null);
+  // What the API said this code is worth. Kept beside the code so a rebuild
+  // (quantity change, page load) prices it the same way the till will.
+  const couponDiscount = useRef<string | null>(null);
+  const shippingMethodId = useRef<string | null>(null);
+
+  /**
+   * Clamp stored quantities to what is actually available.
+   *
+   * The number on the product page can be minutes old by the time the cart is
+   * opened, so this trims the stored lines before the cart is priced — a line
+   * whose variant sold out drops to 0 and is removed. It is a courtesy, not a
+   * guarantee: the server re-checks inside the order transaction, which is the
+   * only place an oversell is actually prevented.
+   */
+  const clampToStock = useCallback(async () => {
+    const ids = stored.current
+      .map((line) => Number(line.variantId))
+      .filter((id) => Number.isFinite(id));
+    if (ids.length === 0) return false;
+
+    const levels = await checkStock(ids, locale);
+    if (levels.length === 0) return false;
+
+    const maxById = new Map(levels.map((level) => [level.variant_id, level.max_quantity]));
+    let changed = false;
+    const next: StoredLine[] = [];
+
+    for (const line of stored.current) {
+      const max = maxById.get(Number(line.variantId));
+      if (max === undefined || max === null) {
+        next.push(line);
+        continue;
+      }
+      if (max <= 0) {
+        changed = true;
+        continue;
+      }
+      if (line.quantity > max) {
+        changed = true;
+        next.push({ ...line, quantity: max });
+      } else {
+        next.push(line);
+      }
+    }
+
+    if (changed) stored.current = next;
+    return changed;
+  }, [locale]);
 
   const sync = useCallback(async () => {
-    const next = await rebuildCart(stored.current, locale, coupon.current, shippingPrice.current);
+    if (await clampToStock()) persist();
+    const next = await rebuildCart(
+      stored.current,
+      locale,
+      coupon.current,
+      shippingMethodId.current,
+      couponDiscount.current,
+    );
     setCart(next);
     setIsLoading(false);
-  }, [locale]);
+  }, [clampToStock, locale]);
 
   function persist() {
     try {
@@ -105,6 +164,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const addItem = useCallback(
     async (variantId: string, productSlug: string, quantity = 1) => {
+      // Guests can add to cart freely — the account requirement is enforced
+      // at checkout (see app/[locale]/checkout/page.tsx), not here, so
+      // nobody has to sign in before they've decided to buy anything.
       const existing = stored.current.find((line) => line.variantId === variantId);
       if (existing) existing.quantity += quantity;
       else stored.current = [...stored.current, { variantId, productSlug, quantity }];
@@ -142,28 +204,38 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const applyCoupon = useCallback(
     async (code: string) => {
-      const isValid = await checkCoupon(code, locale);
-      setCouponError(!isValid);
-      if (!isValid) return false;
+      // A code can carry a minimum spend, so whether it applies depends on the
+      // cart it is being applied to, not the code alone.
+      const subtotal = cart?.totals.subtotal ?? "0";
+      const result = await checkCoupon(code, locale, subtotal);
+      if (!result.ok) {
+        // The API's own words when it gave any — "this code has expired",
+        // "spend KWD 10 to use this code" — and the generic line otherwise.
+        setCouponError(result.message ?? GENERIC_COUPON_ERROR);
+        return false;
+      }
 
-      coupon.current = code.trim().toUpperCase();
+      setCouponError(null);
+      coupon.current = result.code;
+      couponDiscount.current = result.discount;
       persist();
       await sync();
       return true;
     },
-    [locale, sync],
+    [cart, locale, sync],
   );
 
   const removeCoupon = useCallback(async () => {
     coupon.current = null;
-    setCouponError(false);
+    couponDiscount.current = null;
+    setCouponError(null);
     persist();
     await sync();
   }, [sync]);
 
-  const setShippingPrice = useCallback(
-    async (price: string | null) => {
-      shippingPrice.current = price;
+  const setShippingMethod = useCallback(
+    async (methodId: string | null) => {
+      shippingMethodId.current = methodId;
       await sync();
     },
     [sync],
@@ -172,7 +244,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const clear = useCallback(async () => {
     stored.current = [];
     coupon.current = null;
-    shippingPrice.current = null;
+    couponDiscount.current = null;
+    shippingMethodId.current = null;
     persist();
     await sync();
   }, [sync]);
@@ -190,7 +263,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       removeItem,
       applyCoupon,
       removeCoupon,
-      setShippingPrice,
+      setShippingMethod,
       clear,
     }),
     [
@@ -203,7 +276,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       removeItem,
       applyCoupon,
       removeCoupon,
-      setShippingPrice,
+      setShippingMethod,
       clear,
     ],
   );

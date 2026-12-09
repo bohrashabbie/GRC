@@ -17,11 +17,20 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import {
   ListEmptyState,
   ListErrorState,
   ListLoadingSkeleton,
 } from "@/components/states/list-states"
+
+const ACTIONS_COLUMN = "actions"
+
+/** The actions column is as wide as its buttons and no wider, so it stays a
+ * narrow strip the eye can run down instead of a moving target. */
+function cellClassName(columnId: string): string | undefined {
+  return columnId === ACTIONS_COLUMN ? "w-px whitespace-nowrap" : undefined
+}
 
 type DataTableProps<TData> = {
   columns: ColumnDef<TData, unknown>[]
@@ -76,7 +85,10 @@ export function DataTable<TData>({
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id}>
+                  <TableHead
+                    key={header.id}
+                    className={cellClassName(header.column.id)}
+                  >
                     {header.isPlaceholder
                       ? null
                       : flexRender(
@@ -90,13 +102,21 @@ export function DataTable<TData>({
           </TableHeader>
           <TableBody>
             {table.getRowModel().rows.map((row) => (
+              // Banded rows: what lets the eye follow one record across the
+              // table to the buttons that act on it.
               <TableRow
                 key={row.id}
                 onClick={onRowClick ? () => onRowClick(row.original) : undefined}
-                className={onRowClick ? "cursor-pointer" : undefined}
+                className={cn(
+                  "even:bg-muted/30",
+                  onRowClick && "cursor-pointer"
+                )}
               >
                 {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id}>
+                  <TableCell
+                    key={cell.id}
+                    className={cellClassName(cell.column.id)}
+                  >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
                 ))}

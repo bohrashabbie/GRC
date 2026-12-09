@@ -27,8 +27,6 @@ export const PERMISSIONS = {
   // inventory
   inventoryView: "inventory.view",
   stockAdjust: "stock.adjust",
-  stockTransfer: "stock.transfer",
-  stockCount: "stock.count",
   locationManage: "location.manage",
   supplierManage: "supplier.manage",
   purchaseOrderManage: "purchase_order.manage",
@@ -45,6 +43,8 @@ export const PERMISSIONS = {
   // customers
   customerView: "customer.view",
   customerUpdate: "customer.update",
+  contactView: "contact.view",
+  contactManage: "contact.manage",
 
   // marketing / finance
   marketingView: "marketing.view",
@@ -52,8 +52,11 @@ export const PERMISSIONS = {
   cmsBannerManage: "cms.banner.manage",
   cmsMenuManage: "cms.menu.manage",
   cmsPageManage: "cms.page.manage",
+  couponView: "coupon.view",
+  couponManage: "coupon.manage",
   cmsPagePublish: "cms.page.publish",
   financeView: "finance.view",
+  analyticsView: "analytics.view",
 } as const
 
 export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS]
@@ -67,6 +70,7 @@ export const PERMISSION_GROUP_ORDER = [
   "customers",
   "marketing",
   "finance",
+  "analytics",
 ] as const
 
 export function sortPermissionGroups(groups: string[]): string[] {

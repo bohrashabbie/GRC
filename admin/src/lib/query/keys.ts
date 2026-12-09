@@ -1,4 +1,5 @@
 import type {
+  AnalyticsRange,
   AuditListParams,
   OrderListParams,
   ProductListParams,
@@ -43,6 +44,21 @@ export const queryKeys = {
     detail: (categoryId: number) => ["categories", "detail", categoryId] as const,
   },
 
+  locationTypes: {
+    all: ["location-types"] as const,
+    list: (isActive?: boolean | null) =>
+      ["location-types", "list", isActive ?? null] as const,
+  },
+  categoryTypes: {
+    all: ["category-types"] as const,
+    list: (isActive?: boolean | null) =>
+      ["category-types", "list", isActive ?? null] as const,
+  },
+  productTypes: {
+    all: ["product-types"] as const,
+    list: (isActive?: boolean | null) =>
+      ["product-types", "list", isActive ?? null] as const,
+  },
   options: {
     all: ["options"] as const,
     list: () => ["options", "list"] as const,
@@ -66,21 +82,6 @@ export const queryKeys = {
     detail: (locationId: number) => ["locations", "detail", locationId] as const,
   },
 
-  stock: {
-    all: ["stock"] as const,
-    levels: (variantId: number) => ["stock", "levels", variantId] as const,
-  },
-
-  transfers: {
-    all: ["transfers"] as const,
-    detail: (transferId: number) => ["transfers", "detail", transferId] as const,
-  },
-
-  counts: {
-    all: ["counts"] as const,
-    detail: (countId: number) => ["counts", "detail", countId] as const,
-  },
-
   suppliers: {
     all: ["suppliers"] as const,
     list: (params: { is_active?: boolean | null }) =>
@@ -90,11 +91,18 @@ export const queryKeys = {
 
   purchaseOrders: {
     all: ["purchase-orders"] as const,
+    list: (params: {
+      supplier_id?: number | null
+      status?: string | null
+      q?: string | null
+    }) => ["purchase-orders", "list", params] as const,
     detail: (poId: number) => ["purchase-orders", "detail", poId] as const,
   },
 
   goodsReceipts: {
     all: ["goods-receipts"] as const,
+    list: (params: { purchase_order_id?: number | null }) =>
+      ["goods-receipts", "list", params] as const,
     detail: (receiptId: number) => ["goods-receipts", "detail", receiptId] as const,
   },
 
@@ -103,15 +111,29 @@ export const queryKeys = {
     list: (params: Omit<OrderListParams, "cursor" | "limit">) =>
       ["orders", "list", params] as const,
     detail: (orderId: number) => ["orders", "detail", orderId] as const,
+    porter: (orderId: number) => ["orders", "porter", orderId] as const,
   },
 
+  subscribers: {
+    all: ["subscribers"] as const,
+    list: () => ["subscribers", "list"] as const,
+  },
   customers: {
     all: ["customers"] as const,
-    list: (params: { is_active?: boolean | null }) =>
-      ["customers", "list", params] as const,
+    list: (params: {
+      is_active?: boolean | null
+      segment?: string | null
+      q?: string | null
+    }) => ["customers", "list", params] as const,
     detail: (customerId: number) => ["customers", "detail", customerId] as const,
     addresses: (customerId: number) =>
       ["customers", "addresses", customerId] as const,
+  },
+
+  contactMessages: {
+    all: ["contact-messages"] as const,
+    list: (params: { status?: string | null }) =>
+      ["contact-messages", "list", params] as const,
   },
 
   settings: {
@@ -132,6 +154,13 @@ export const queryKeys = {
     detail: (menuId: number) => ["menus", "detail", menuId] as const,
   },
 
+  coupons: {
+    all: ["coupons"] as const,
+    list: (params: { is_active?: boolean | null }) =>
+      ["coupons", "list", params] as const,
+    detail: (couponId: number) => ["coupons", "detail", couponId] as const,
+  },
+
   pages: {
     all: ["pages"] as const,
     list: (params: { status?: string | null }) =>
@@ -143,5 +172,17 @@ export const queryKeys = {
     all: ["audit"] as const,
     list: (params: Omit<AuditListParams, "cursor" | "limit">) =>
       ["audit", "list", params] as const,
+  },
+
+  analytics: {
+    all: ["analytics"] as const,
+    summary: (range: AnalyticsRange) => ["analytics", "summary", range] as const,
+    timeseries: (range: AnalyticsRange) =>
+      ["analytics", "timeseries", range] as const,
+    byStatus: (range: AnalyticsRange) =>
+      ["analytics", "by-status", range] as const,
+    topProducts: (range: AnalyticsRange, limit: number) =>
+      ["analytics", "top-products", range, limit] as const,
+    lowStock: (limit: number) => ["analytics", "low-stock", limit] as const,
   },
 } as const

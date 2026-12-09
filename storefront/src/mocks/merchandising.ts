@@ -56,16 +56,6 @@ const RAW_BANNERS: RawBanner[] = [
     image: 5,
     theme: "dark",
   },
-  {
-    id: "promo-1",
-    placement: "home_promo",
-    title: t("خصم حتى 30%", "Up to 30% off"),
-    subtitle: t("على تشكيلة مختارة من الثياب الصيفية", "Selected summer thobes"),
-    cta: t("تسوق العروض", "Shop offers"),
-    href: "/c/thobes-summer",
-    image: 7,
-    theme: "dark",
-  },
 ];
 
 export function fixtureBanners(placement: BannerPlacement, locale: LocaleCode): Banner[] {
@@ -97,11 +87,11 @@ export function fixtureBanners(placement: BannerPlacement, locale: LocaleCode): 
 
 const COLLECTION_TITLES: Record<string, { title: Bilingual; subtitle: Bilingual }> = {
   best_sellers: {
-    title: t("الأكثر مبيعًا", "Best Sellers"),
+    title: t("الأكثر مبيعًا", "Best sellers"),
     subtitle: t("ما يختاره عملاؤنا أكثر من غيره", "What our customers reach for most"),
   },
   new_arrivals: {
-    title: t("وصل حديثًا", "New Arrivals"),
+    title: t("وصل حديثًا", "New arrivals"),
     subtitle: t("أحدث القطع في المتجر", "The newest pieces in store"),
   },
   offers: {
@@ -127,7 +117,9 @@ export function fixtureCollection(code: string, locale: LocaleCode): Collection 
     code,
     title: meta ? meta.title[locale] : code,
     subtitle: meta ? meta.subtitle[locale] : null,
-    href: `/c/thobes`,
+    // Its own listing page, matching the API. Pointing every collection at a
+    // category sent "view all best sellers" to a category listing instead.
+    href: `/collections/${code}`,
     products,
   };
 }
@@ -190,15 +182,15 @@ const PAGE_BODIES: Record<string, { title: Bilingual; body: Bilingual }> = {
   about: {
     title: t("من نحن", "About us"),
     body: t(
-      "<p>بدأت GRC من فكرة بسيطة: أن الثوب السعودي يستحق خامة أفضل وقصّة أدق. نعمل مع مصانع مختارة داخل المملكة وخارجها، ونراجع كل دفعة قبل وصولها إلى المتجر.</p><h2>حرفية</h2><p>تُنفّذ تفاصيل الياقة والأكمام يدويًا، وهي التفاصيل التي تُظهر الفرق بعد عشرات الغسلات.</p><h2>فروعنا</h2><p>لدينا فروع في الرياض وجدة والدمام، ويمكن استلام الطلبات أو إرجاعها من أي فرع.</p>",
-      "<p>GRC started from a simple idea: that the Saudi thobe deserves better cloth and a more careful line. We work with selected makers inside and outside the Kingdom, and review every batch before it reaches the shop floor.</p><h2>Craft</h2><p>Collar and cuff detailing is finished by hand — the details that still show after fifty washes.</p><h2>Our stores</h2><p>We have branches in Riyadh, Jeddah and Dammam. Orders can be collected or returned at any of them.</p>",
+      "<p>بدأت GR8 من فكرة بسيطة: أن الثوب السعودي يستحق خامة أفضل وقصّة أدق. نعمل مع مصانع مختارة داخل المملكة وخارجها، ونراجع كل دفعة قبل وصولها إلى المتجر.</p><h2>حرفية</h2><p>تُنفّذ تفاصيل الياقة والأكمام يدويًا، وهي التفاصيل التي تُظهر الفرق بعد عشرات الغسلات.</p><h2>فروعنا</h2><p>لدينا فروع في الرياض وجدة والدمام، ويمكن استلام الطلبات أو إرجاعها من أي فرع.</p>",
+      "<p>GR8 started from a simple idea: that the Saudi thobe deserves better cloth and a more careful line. We work with selected makers inside and outside the Kingdom, and review every batch before it reaches the shop floor.</p><h2>Craft</h2><p>Collar and cuff detailing is finished by hand — the details that still show after fifty washes.</p><h2>Our stores</h2><p>We have branches in Riyadh, Jeddah and Dammam. Orders can be collected or returned at any of them.</p>",
     ),
   },
   shipping: {
     title: t("الشحن والتوصيل", "Shipping & delivery"),
     body: t(
-      "<p>نشحن إلى جميع مناطق المملكة العربية السعودية.</p><h2>المدة</h2><p>2–4 أيام عمل داخل المدن الرئيسية، و3–6 أيام لبقية المناطق.</p><h2>التكلفة</h2><p>الشحن مجاني للطلبات التي تتجاوز 200 ريال. ما دون ذلك، تُحتسب رسوم ثابتة قدرها 25 ريالًا.</p><h2>التتبع</h2><p>يصلك رقم التتبع عبر رسالة نصية فور خروج الشحنة من المستودع.</p>",
-      "<p>We ship to every region of Saudi Arabia.</p><h2>Timing</h2><p>2–4 working days to major cities, 3–6 days elsewhere.</p><h2>Cost</h2><p>Shipping is free on orders over 200 SAR. Below that, a flat 25 SAR applies.</p><h2>Tracking</h2><p>A tracking number is sent by SMS as soon as the parcel leaves our warehouse.</p>",
+      "<p>نشحن إلى جميع مناطق المملكة العربية السعودية.</p><h2>المدة</h2><p>2–4 أيام عمل داخل المدن الرئيسية، و3–6 أيام لبقية المناطق.</p><h2>التكلفة</h2><p>الشحن مجاني للطلبات التي تتجاوز 200 دينار. ما دون ذلك، تُحتسب رسوم ثابتة قدرها 25 دينارًا.</p><h2>التتبع</h2><p>يصلك رقم التتبع عبر رسالة نصية فور خروج الشحنة من المستودع.</p>",
+      "<p>We ship to every region of Saudi Arabia.</p><h2>Timing</h2><p>2–4 working days to major cities, 3–6 days elsewhere.</p><h2>Cost</h2><p>Shipping is free on orders over 200 KWD. Below that, a flat 25 KWD applies.</p><h2>Tracking</h2><p>A tracking number is sent by SMS as soon as the parcel leaves our warehouse.</p>",
     ),
   },
   returns: {
@@ -266,6 +258,7 @@ export function fixturePage(slug: string, locale: LocaleCode): StaticPage | null
   return {
     slug,
     title: raw.title[locale],
+    template: slug === "contact" ? "contact" : "default",
     body_html: raw.body[locale],
     updated_at: "2026-06-01T00:00:00Z",
     seo: {

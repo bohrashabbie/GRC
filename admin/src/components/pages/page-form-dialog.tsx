@@ -27,14 +27,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { pagesApi } from "@/lib/api/endpoints"
 import { getErrorMessage } from "@/lib/api/error-message"
 import { queryKeys } from "@/lib/query/keys"
-import type {
-  PageOut,
-  PageStatus,
-  PageTemplate,
-  PageTranslationIn,
-} from "@/lib/api/types"
+import type { PageOut, PageStatus, PageTranslationIn } from "@/lib/api/types"
 
-const TEMPLATES: PageTemplate[] = ["default", "full_width", "contact"]
 const STATUSES: PageStatus[] = ["draft", "published"]
 const LOCALES = ["ar", "en"] as const
 
@@ -51,23 +45,27 @@ function textFrom(page: PageOut | undefined, locale: string): Text {
   }
 }
 
+/** Create or edit a static page. `code` is the stable handle menus link to, so
+ * it is set once at creation and read-only afterwards; `template` decides which
+ * storefront component renders the page and is fixed for the same reason —
+ * switching it would strand body content written for the old layout. */
 export function PageFormDialog({
   page,
   open,
   onOpenChange,
 }: {
+  /** Undefined = create mode. */
   page?: PageOut
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const isEdit = !!page
   const t = useTranslations("pages")
   const c = useTranslations("common")
   const queryClient = useQueryClient()
-  const isEdit = !!page
 
-  const [code, setCode] = useState(page?.code ?? "")
-  const [template, setTemplate] = useState<PageTemplate>(page?.template ?? "default")
   const [status, setStatus] = useState<PageStatus>(page?.status ?? "draft")
+  const [code, setCode] = useState(page?.code ?? "")
   const [text, setText] = useState<Record<string, Text>>({
     ar: textFrom(page, "ar"),
     en: textFrom(page, "en"),
@@ -79,10 +77,6 @@ export function PageFormDialog({
   }
 
   async function onSubmit() {
-    if (!code.trim()) {
-      toast.error(t("validation.codeRequired"))
-      return
-    }
     // Every locale needs a title; the slug is derived from it server-side when
     // left blank, so only the title is genuinely required.
     const missing = LOCALES.filter((l) => !text[l].title.trim())
@@ -100,13 +94,22 @@ export function PageFormDialog({
       meta_description: text[locale].meta_description || null,
     }))
 
+    if (!isEdit && !code.trim()) {
+      toast.error(t("validation.codeRequired"))
+      return
+    }
+
     setSaving(true)
     try {
-      const payload = { code: code.trim(), template, status, translations }
       if (isEdit) {
-        await pagesApi.update(page.id, payload)
+        await pagesApi.update(page.id, { status, translations })
       } else {
-        await pagesApi.create(payload)
+        await pagesApi.create({
+          code: code.trim(),
+          template: "plain",
+          status,
+          translations,
+        })
       }
       await queryClient.invalidateQueries({ queryKey: queryKeys.pages.all })
       toast.success(isEdit ? t("updated") : t("created"))
@@ -133,26 +136,16 @@ export function PageFormDialog({
               <Input
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                placeholder="returns_policy"
+                disabled={isEdit}
+                dir="ltr"
               />
             </div>
             <div className="flex flex-col gap-2">
               <Label>{t("fields.template")}</Label>
-              <Select
-                value={template}
-                onValueChange={(v) => setTemplate((v ?? "default") as PageTemplate)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {TEMPLATES.map((tpl) => (
-                    <SelectItem key={tpl} value={tpl}>
-                      {t(`templates.${tpl}`)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Input
+                value={t(`templates.${page?.template ?? "plain"}`)}
+                disabled
+              />
             </div>
             <div className="flex flex-col gap-2">
               <Label>{t("fields.status")}</Label>
@@ -240,7 +233,7 @@ export function PageFormDialog({
             {c("cancel")}
           </Button>
           <Button type="button" onClick={onSubmit} disabled={saving}>
-            {saving ? c("saving") : c("save")}
+            {saving ? c("saving") : isEdit ? c("save") : c("create")}
           </Button>
         </DialogFooter>
       </DialogContent>

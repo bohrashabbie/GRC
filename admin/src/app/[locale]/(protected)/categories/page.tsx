@@ -6,8 +6,16 @@ import { useLocale, useTranslations } from "next-intl"
 import { useState } from "react"
 import { toast } from "sonner"
 
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import {
   Select,
   SelectContent,
@@ -18,8 +26,8 @@ import {
 import { Breadcrumbs } from "@/components/breadcrumbs"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { PageHeader } from "@/components/page-header"
-import { StatusBadge } from "@/components/status-badge"
 import { RequirePermission } from "@/components/permission/require-permission"
+import { RowActions } from "@/components/row-actions"
 import { RequireRoutePermission } from "@/components/permission/require-route-permission"
 import { CategoryFormDialog } from "@/components/categories/category-form-dialog"
 import {
@@ -28,10 +36,11 @@ import {
   ListLoadingSkeleton,
 } from "@/components/states/list-states"
 import { useQueryParam } from "@/hooks/use-query-param"
-import { categoriesApi } from "@/lib/api/endpoints"
+import { categoriesApi, categoryTypesApi } from "@/lib/api/endpoints"
 import { getErrorMessage } from "@/lib/api/error-message"
-import { translatedName } from "@/lib/format"
-import { CATEGORY_DIMENSIONS, humanizeStatus } from "@/lib/status"
+import { useDeletionMessage } from "@/lib/deletion"
+import { translatedLabel, translatedName } from "@/lib/format"
+
 import { PERMISSIONS } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query/keys"
 import type { CategoryOut, CategoryTreeNode } from "@/lib/api/types"
@@ -47,27 +56,57 @@ export default function CategoriesPage() {
 function CategoriesContent() {
   const t = useTranslations("categories")
   const c = useTranslations("common")
+  const del = useTranslations("deletion")
   const locale = useLocale()
   const queryClient = useQueryClient()
 
   const [dimensionParam, setDimensionParam] = useQueryParam("dimension")
-  const dimension = dimensionParam ?? CATEGORY_DIMENSIONS[0]
+  // The list of trees is staff-managed, so the switcher reads it rather than
+  // a constant. The first active type is the default view.
+  const typesQuery = useQuery({
+    queryKey: queryKeys.categoryTypes.list(true),
+    queryFn: ({ signal }) => categoryTypesApi.list({ is_active: true }, signal),
+  })
+  const categoryTypes = typesQuery.data ?? []
+  const defaultDimensionCode = categoryTypes[0]?.code ?? "category"
+  const dimension = dimensionParam ?? defaultDimensionCode
+
+  // Which branches are folded shut. Kept here rather than in each row,
+  // because the tree renders as one flat table.
+  const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(new Set())
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<CategoryOut | undefined>()
-  const [deactivating, setDeactivating] = useState<{
+  const [deleting, setDeleting] = useState<{
     id: number
     name: string
   } | null>(null)
+  const deletionMessage = useDeletionMessage()
 
   const treeQuery = useQuery({
     queryKey: queryKeys.categories.tree(dimension),
     queryFn: ({ signal }) => categoriesApi.tree(dimension, signal),
   })
 
+  // A delete that could not remove the row deactivates it instead. The tree
+  // endpoint still returns those, and with no active/inactive badge left they
+  // would look identical to live categories — so they are dropped here and the
+  // delete reads as a delete. Pruning a branch takes its children with it,
+  // which matches the API refusing to delete a parent that still has any.
+  const liveTree = pruneInactive(treeQuery.data ?? [])
+  const visibleRows = flattenTree(liveTree, collapsed)
+
+  function toggleBranch(categoryId: number) {
+    setCollapsed((current) => {
+      const next = new Set(current)
+      if (!next.delete(categoryId)) next.add(categoryId)
+      return next
+    })
+  }
+
   async function openEdit(categoryId: number) {
     // The tree endpoint returns a trimmed node; the form needs the full record
-    // (parent_id, code, sort_order), so fetch it before opening.
+    // (parent_id, sort_order), so fetch it before opening.
     try {
       const full = await categoriesApi.get(categoryId)
       setEditing(full)
@@ -82,11 +121,11 @@ function CategoriesContent() {
     setFormOpen(true)
   }
 
-  async function handleDeactivate(categoryId: number) {
+  async function handleDelete(categoryId: number, name: string) {
     try {
-      await categoriesApi.deactivate(categoryId)
+      const result = await categoriesApi.delete(categoryId)
       await queryClient.invalidateQueries({ queryKey: queryKeys.categories.all })
-      toast.success(t("deactivated"))
+      toast.success(deletionMessage(result, name))
     } catch (error) {
       toast.error(getErrorMessage(error, c("unknownError")))
       throw error
@@ -110,7 +149,7 @@ function CategoriesContent() {
         value={dimension}
         onValueChange={(next) =>
           setDimensionParam(
-            !next || next === CATEGORY_DIMENSIONS[0] ? null : next
+            !next || next === defaultDimensionCode ? null : next
           )
         }
       >
@@ -118,44 +157,89 @@ function CategoriesContent() {
           <SelectValue placeholder={t("fields.dimension")} />
         </SelectTrigger>
         <SelectContent>
-          {CATEGORY_DIMENSIONS.map((d) => (
-            <SelectItem key={d} value={d}>
-              {humanizeStatus(d)}
+          {categoryTypes.map((type) => (
+            <SelectItem key={type.id} value={type.code}>
+              {translatedLabel(type.translations, locale)}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("treeTitle")}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {treeQuery.isLoading && <ListLoadingSkeleton rows={5} />}
-          {treeQuery.isError && (
-            <ListErrorState
-              error={treeQuery.error}
-              onRetry={() => treeQuery.refetch()}
-            />
-          )}
-          {treeQuery.data && treeQuery.data.length === 0 && (
-            <ListEmptyState description={t("empty")} />
-          )}
-          {treeQuery.data && treeQuery.data.length > 0 && (
-            <ul className="flex flex-col gap-1">
-              {treeQuery.data.map((node) => (
-                <CategoryTreeRow
-                  key={node.id}
-                  node={node}
-                  locale={locale}
-                  onEdit={openEdit}
-                  onDeactivate={(id, name) => setDeactivating({ id, name })}
-                />
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+      {treeQuery.isLoading && <ListLoadingSkeleton rows={5} />}
+      {treeQuery.isError && (
+        <ListErrorState
+          error={treeQuery.error}
+          onRetry={() => treeQuery.refetch()}
+        />
+      )}
+      {treeQuery.data && liveTree.length === 0 && (
+        <ListEmptyState description={t("empty")} />
+      )}
+      {treeQuery.data && liveTree.length > 0 && (
+        <div className="overflow-x-auto rounded-lg border border-border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("columns.name")}</TableHead>
+                <TableHead>{t("columns.onHome")}</TableHead>
+                <TableHead className="w-px">{c("actions")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visibleRows.map(({ node, depth }) => {
+                const name = translatedName(node.translations, locale)
+                const hasChildren = node.children.length > 0
+                const isCollapsed = collapsed.has(node.id)
+                return (
+                  <TableRow key={node.id} className="even:bg-muted/30">
+                    <TableCell>
+                      <div
+                        className="flex items-center gap-2"
+                        style={{ paddingInlineStart: depth * 1.5 + "rem" }}
+                      >
+                        {hasChildren ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleBranch(node.id)}
+                            aria-label={isCollapsed ? "Expand" : "Collapse"}
+                            className="text-muted-foreground"
+                          >
+                            <ChevronRight
+                              className={`size-3.5 transition-transform rtl:-scale-x-100 ${
+                                isCollapsed ? "" : "rotate-90 rtl:-rotate-90"
+                              }`}
+                            />
+                          </button>
+                        ) : (
+                          <span className="size-3.5" />
+                        )}
+                        <span className="font-medium text-foreground">
+                          {name}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      {node.show_on_home ? (
+                        <Badge variant="secondary">{c("yes")}</Badge>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="w-px whitespace-nowrap">
+                      <RequirePermission permission={PERMISSIONS.catalogManage}>
+                        <RowActions
+                          onEdit={() => openEdit(node.id)}
+                          onDelete={() => setDeleting({ id: node.id, name })}
+                        />
+                      </RequirePermission>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      )}
 
       {formOpen && (
         <CategoryFormDialog
@@ -167,99 +251,42 @@ function CategoriesContent() {
         />
       )}
 
-      {deactivating && (
+      {deleting && (
         <ConfirmDialog
-          open={!!deactivating}
-          onOpenChange={(open) => !open && setDeactivating(null)}
-          title={t("deactivateTitle")}
-          description={t("deactivateDescription", { name: deactivating.name })}
-          onConfirm={() => handleDeactivate(deactivating.id)}
+          open={!!deleting}
+          onOpenChange={(open) => !open && setDeleting(null)}
+          title={del("confirmTitle", { name: deleting.name })}
+          description={del("confirmDescription")}
+          confirmLabel={c("delete")}
+          onConfirm={() => handleDelete(deleting.id, deleting.name)}
         />
       )}
     </div>
   )
 }
 
-/** One node plus its children, indented by depth. Recursion mirrors the
- * nested shape the /categories/tree endpoint already returns. */
-function CategoryTreeRow({
-  node,
-  locale,
-  onEdit,
-  onDeactivate,
-}: {
-  node: CategoryTreeNode
-  locale: string
-  onEdit: (id: number) => void
-  onDeactivate: (id: number, name: string) => void
-}) {
-  const c = useTranslations("common")
-  const [expanded, setExpanded] = useState(true)
-  const name = translatedName(node.translations, locale)
-  const hasChildren = node.children.length > 0
+/** Drops deactivated categories, and with them their whole branch. */
+function pruneInactive(nodes: CategoryTreeNode[]): CategoryTreeNode[] {
+  return nodes
+    .filter((node) => node.is_active)
+    .map((node) => ({ ...node, children: pruneInactive(node.children) }))
+}
 
-  return (
-    <li>
-      <div
-        className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/50"
-        style={{ paddingInlineStart: `${node.depth * 1.25 + 0.5}rem` }}
-      >
-        {hasChildren ? (
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            aria-label={expanded ? "Collapse" : "Expand"}
-            className="text-muted-foreground"
-          >
-            <ChevronRight
-              className={`size-3.5 transition-transform rtl:-scale-x-100 ${
-                expanded ? "rotate-90 rtl:-rotate-90" : ""
-              }`}
-            />
-          </button>
-        ) : (
-          <span className="size-3.5" />
-        )}
-
-        <span className="flex-1 truncate text-sm font-medium text-foreground">
-          {name}
-        </span>
-        <code className="text-xs text-muted-foreground">{node.code}</code>
-        {!node.is_active && (
-          <StatusBadge status="archived" label={c("inactive")} />
-        )}
-
-        <RequirePermission permission={PERMISSIONS.catalogManage}>
-          <div className="flex gap-1.5">
-            <Button variant="outline" size="xs" onClick={() => onEdit(node.id)}>
-              {c("edit")}
-            </Button>
-            {node.is_active && (
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={() => onDeactivate(node.id, name)}
-              >
-                {c("deactivate")}
-              </Button>
-            )}
-          </div>
-        </RequirePermission>
-      </div>
-
-      {hasChildren && expanded && (
-        <ul className="flex flex-col gap-1">
-          {node.children.map((child) => (
-            <CategoryTreeRow
-              key={child.id}
-              node={child}
-              locale={locale}
-              onEdit={onEdit}
-              onDeactivate={onDeactivate}
-            />
-          ))}
-        </ul>
-      )}
-    </li>
-  )
+/** The tree as one list of rows, parents before their children, with the
+ * children of a folded branch left out. Depth rides along so the name cell can
+ * indent; the table itself stays flat, so every row's buttons land in the same
+ * column as they do on every other listing. */
+function flattenTree(
+  nodes: CategoryTreeNode[],
+  collapsed: ReadonlySet<number>,
+  depth = 0
+): { node: CategoryTreeNode; depth: number }[] {
+  const rows: { node: CategoryTreeNode; depth: number }[] = []
+  for (const node of nodes) {
+    rows.push({ node, depth })
+    if (node.children.length > 0 && !collapsed.has(node.id)) {
+      rows.push(...flattenTree(node.children, collapsed, depth + 1))
+    }
+  }
+  return rows
 }

@@ -1,8 +1,8 @@
 "use client"
 
 import { zodResolver } from "@hookform/resolvers/zod"
-import { useQueryClient } from "@tanstack/react-query"
-import { useTranslations } from "next-intl"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useLocale, useTranslations } from "next-intl"
 import { useForm } from "react-hook-form"
 import { toast } from "sonner"
 import { z } from "zod"
@@ -35,17 +35,16 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { locationsApi } from "@/lib/api/endpoints"
+import { locationsApi, locationTypesApi } from "@/lib/api/endpoints"
 import { applyFieldErrors, isApiError } from "@/lib/api/errors"
 import { getErrorMessage } from "@/lib/api/error-message"
-import { LOCATION_TYPE_VALUES, humanizeStatus } from "@/lib/status"
+
+import { translatedLabel } from "@/lib/format"
 import { queryKeys } from "@/lib/query/keys"
 import type { LocationOut } from "@/lib/api/types"
 
 function useLocationSchema() {
-  const cat = useTranslations("catalog")
   return z.object({
-    code: z.string().min(1, cat("validation.codeRequired")),
     type: z.string().min(1),
     name_ar: z.string().min(1),
     name_en: z.string().min(1),
@@ -57,7 +56,6 @@ function useLocationSchema() {
 
 type FormValues = z.infer<ReturnType<typeof useLocationSchema>>
 const FIELD_NAMES = [
-  "code",
   "type",
   "name_ar",
   "name_en",
@@ -77,13 +75,21 @@ export function LocationFormDialog({
   const c = useTranslations("common")
   const schema = useLocationSchema()
   const queryClient = useQueryClient()
+  const locale = useLocale()
   const isEdit = !!location
+
+  // Staff-managed vocabulary, same source the Location types page edits.
+  const typesQuery = useQuery({
+    queryKey: queryKeys.locationTypes.list(true),
+    queryFn: ({ signal }) => locationTypesApi.list({ is_active: true }, signal),
+    enabled: open,
+  })
+  const locationTypes = typesQuery.data ?? []
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      code: location?.code ?? "",
-      type: location?.type ?? LOCATION_TYPE_VALUES[0],
+      type: location?.type ?? "warehouse",
       name_ar: location?.name_ar ?? "",
       name_en: location?.name_en ?? "",
       is_sellable_online: location?.is_sellable_online ?? true,
@@ -95,8 +101,11 @@ export function LocationFormDialog({
   async function onSubmit(values: FormValues) {
     try {
       if (isEdit) {
-        // Code and type are immutable after creation in the API.
+        // Code stays immutable; type is editable because a site genuinely
+        // changes role and the value drives only labelling and fulfilment
+        // choice, never the stock ledger.
         await locationsApi.update(location.id, {
+          type: values.type,
           name_ar: values.name_ar,
           name_en: values.name_en,
           is_sellable_online: values.is_sellable_online,
@@ -167,19 +176,6 @@ export function LocationFormDialog({
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField
                 control={form.control}
-                name="code"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t("fields.code")}</FormLabel>
-                    <FormControl>
-                      <Input dir="ltr" disabled={isEdit} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
                 name="type"
                 render={({ field }) => (
                   <FormItem>
@@ -187,7 +183,6 @@ export function LocationFormDialog({
                     <Select
                       value={field.value}
                       onValueChange={(v) => field.onChange(v ?? field.value)}
-                      disabled={isEdit}
                     >
                       <FormControl>
                         <SelectTrigger className="w-full">
@@ -195,9 +190,9 @@ export function LocationFormDialog({
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        {LOCATION_TYPE_VALUES.map((lt) => (
-                          <SelectItem key={lt} value={lt}>
-                            {humanizeStatus(lt)}
+                        {locationTypes.map((lt) => (
+                          <SelectItem key={lt.id} value={lt.code}>
+                            {translatedLabel(lt.translations, locale)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -242,25 +237,6 @@ export function LocationFormDialog({
                     <FormControl>
                       <Switch
                         id="loc-sellable"
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                  </div>
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="is_active"
-              render={({ field }) => (
-                <FormItem>
-                  <div className="flex items-center justify-between gap-4 rounded-lg border border-border p-3">
-                    <Label htmlFor="loc-active">{t("fields.isActive")}</Label>
-                    <FormControl>
-                      <Switch
-                        id="loc-active"
                         checked={field.value}
                         onCheckedChange={field.onChange}
                       />

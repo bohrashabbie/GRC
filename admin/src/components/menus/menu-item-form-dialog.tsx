@@ -27,20 +27,29 @@ import { Switch } from "@/components/ui/switch"
 import { menusApi } from "@/lib/api/endpoints"
 import { getErrorMessage } from "@/lib/api/error-message"
 import { queryKeys } from "@/lib/query/keys"
-import type { MenuItemOut, MenuLinkType, MenuOut } from "@/lib/api/types"
+import type { MenuItemOut } from "@/lib/api/types"
 
-const LINK_TYPES: MenuLinkType[] = ["category", "brand", "collection", "page", "url"]
-const NO_PARENT = "__root__"
 const LOCALES = ["ar", "en"] as const
 
+/** Mirrors MENU_ITEM_LINK_TYPES in the API. */
+const LINK_TYPES = ["url", "category", "product", "page"] as const
+type LinkType = (typeof LINK_TYPES)[number]
+
+const NO_PARENT = "__none__"
+
 export function MenuItemFormDialog({
-  menu,
+  menuId,
   item,
+  siblings,
   open,
   onOpenChange,
 }: {
-  menu: MenuOut
+  /** Which menu a newly created item belongs to. */
+  menuId: number
+  /** Undefined = create mode. */
   item?: MenuItemOut
+  /** Candidate parents — the menu's existing items, minus this one. */
+  siblings: MenuItemOut[]
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -49,56 +58,47 @@ export function MenuItemFormDialog({
   const queryClient = useQueryClient()
   const isEdit = !!item
 
-  const [parentId, setParentId] = useState(
-    item?.parent_id ? String(item.parent_id) : NO_PARENT
-  )
-  const [linkType, setLinkType] = useState<MenuLinkType>(item?.link_type ?? "category")
-  const [linkTargetId, setLinkTargetId] = useState(
-    item?.link_target_id ? String(item.link_target_id) : ""
+  const [isActive, setIsActive] = useState(item?.is_active ?? true)
+  const [linkType, setLinkType] = useState<LinkType>(
+    (item?.link_type as LinkType) ?? "url"
   )
   const [linkUrl, setLinkUrl] = useState(item?.link_url ?? "")
-  const [badge, setBadge] = useState(item?.badge_code ?? "")
+  const [linkTargetId, setLinkTargetId] = useState(
+    item?.link_target_id != null ? String(item.link_target_id) : ""
+  )
+  const [parentId, setParentId] = useState(
+    item?.parent_id != null ? String(item.parent_id) : NO_PARENT
+  )
   const [sortOrder, setSortOrder] = useState(String(item?.sort_order ?? 0))
-  const [isActive, setIsActive] = useState(item?.is_active ?? true)
   const [labels, setLabels] = useState<Record<string, string>>({
     ar: item?.translations.find((tr) => tr.locale === "ar")?.label ?? "",
     en: item?.translations.find((tr) => tr.locale === "en")?.label ?? "",
   })
   const [saving, setSaving] = useState(false)
 
-  // Only top-level entries can be parents; the storefront renders two levels.
-  const parentChoices = menu.items.filter(
-    (candidate) => candidate.parent_id === null && candidate.id !== item?.id
-  )
-
-  function labelOf(candidate: MenuItemOut): string {
-    return (
-      candidate.translations.find((tr) => tr.locale === "en")?.label ??
-      candidate.translations[0]?.label ??
-      `#${candidate.id}`
-    )
-  }
+  // A raw URL and a typed reference are mutually exclusive, matching the API's
+  // _check_link — so only one of the two inputs is ever shown.
+  const needsUrl = linkType === "url"
 
   async function onSubmit() {
     if (LOCALES.some((l) => !labels[l].trim())) {
       toast.error(t("validation.labelRequired"))
       return
     }
-    if (linkType === "url" && !linkUrl.trim()) {
-      toast.error(t("validation.urlRequired"))
+    if (needsUrl && !linkUrl.trim()) {
+      toast.error(t("validation.linkUrlRequired"))
       return
     }
-    if (linkType !== "url" && !linkTargetId.trim()) {
-      toast.error(t("validation.targetRequired"))
+    if (!needsUrl && !linkTargetId.trim()) {
+      toast.error(t("validation.linkTargetRequired"))
       return
     }
 
     const payload = {
       parent_id: parentId === NO_PARENT ? null : Number(parentId),
       link_type: linkType,
-      link_target_id: linkType === "url" ? null : Number(linkTargetId),
-      link_url: linkType === "url" ? linkUrl.trim() : null,
-      badge_code: badge.trim() || null,
+      link_url: needsUrl ? linkUrl.trim() : null,
+      link_target_id: needsUrl ? null : Number(linkTargetId),
       sort_order: Number(sortOrder) || 0,
       is_active: isActive,
       translations: LOCALES.map((locale) => ({ locale, label: labels[locale] })),
@@ -109,7 +109,7 @@ export function MenuItemFormDialog({
       if (isEdit) {
         await menusApi.updateItem(item.id, payload)
       } else {
-        await menusApi.createItem(menu.id, payload)
+        await menusApi.createItem(menuId, payload)
       }
       await queryClient.invalidateQueries({ queryKey: queryKeys.menus.all })
       toast.success(isEdit ? t("itemUpdated") : t("itemCreated"))
@@ -125,7 +125,9 @@ export function MenuItemFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{isEdit ? t("editItemTitle") : t("newItemTitle")}</DialogTitle>
+          <DialogTitle>
+            {isEdit ? t("editItemTitle") : t("newItemTitle")}
+          </DialogTitle>
           <DialogDescription>{t("itemFormDescription")}</DialogDescription>
         </DialogHeader>
 
@@ -144,81 +146,80 @@ export function MenuItemFormDialog({
           ))}
 
           <div className="flex flex-col gap-2">
-            <Label>{t("fields.parent")}</Label>
+            <Label>{t("fields.linkType")}</Label>
             <Select
-              value={parentId}
-              onValueChange={(v) => setParentId(v ?? NO_PARENT)}
+              value={linkType}
+              onValueChange={(v) => setLinkType((v as LinkType) ?? "url")}
             >
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={NO_PARENT}>{t("fields.topLevel")}</SelectItem>
-                {parentChoices.map((candidate) => (
-                  <SelectItem key={candidate.id} value={String(candidate.id)}>
-                    {labelOf(candidate)}
+                {LINK_TYPES.map((lt) => (
+                  <SelectItem key={lt} value={lt}>
+                    {t(`linkTypes.${lt}`)}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
 
+          {needsUrl ? (
+            <div className="flex flex-col gap-2">
+              <Label>{t("fields.linkUrl")}</Label>
+              <Input
+                value={linkUrl}
+                onChange={(e) => setLinkUrl(e.target.value)}
+                dir="ltr"
+                placeholder="/collections/new"
+              />
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <Label>{t("fields.linkTargetId")}</Label>
+              <Input
+                value={linkTargetId}
+                onChange={(e) => setLinkTargetId(e.target.value)}
+                dir="ltr"
+                inputMode="numeric"
+              />
+              <span className="text-xs text-muted-foreground">
+                {t("hints.linkTargetId")}
+              </span>
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
-              <Label>{t("fields.linkType")}</Label>
+              <Label>{t("fields.parent")}</Label>
               <Select
-                value={linkType}
-                onValueChange={(v) => setLinkType((v ?? "category") as MenuLinkType)}
+                value={parentId}
+                onValueChange={(v) => setParentId(v ?? NO_PARENT)}
               >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {LINK_TYPES.map((lt) => (
-                    <SelectItem key={lt} value={lt}>
-                      {t(`linkTypes.${lt}`)}
-                    </SelectItem>
-                  ))}
+                  <SelectItem value={NO_PARENT}>{t("topLevel")}</SelectItem>
+                  {siblings
+                    .filter((s) => s.id !== item?.id)
+                    .map((s) => (
+                      <SelectItem key={s.id} value={String(s.id)}>
+                        {s.translations.find((tr) => tr.locale === "en")?.label ??
+                          s.translations[0]?.label ??
+                          `#${s.id}`}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
-            </div>
-
-            {linkType === "url" ? (
-              <div className="flex flex-col gap-2">
-                <Label>{t("fields.linkUrl")}</Label>
-                <Input
-                  value={linkUrl}
-                  onChange={(e) => setLinkUrl(e.target.value)}
-                  placeholder="/stores"
-                />
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2">
-                <Label>{t("fields.linkTargetId")}</Label>
-                <Input
-                  value={linkTargetId}
-                  onChange={(e) => setLinkTargetId(e.target.value)}
-                  inputMode="numeric"
-                />
-              </div>
-            )}
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-2">
-              <Label>{t("fields.badge")}</Label>
-              <Input
-                value={badge}
-                onChange={(e) => setBadge(e.target.value)}
-                placeholder="new"
-              />
             </div>
             <div className="flex flex-col gap-2">
               <Label>{t("fields.sortOrder")}</Label>
               <Input
+                type="number"
+                dir="ltr"
                 value={sortOrder}
                 onChange={(e) => setSortOrder(e.target.value)}
-                inputMode="numeric"
               />
             </div>
           </div>
@@ -239,7 +240,7 @@ export function MenuItemFormDialog({
             {c("cancel")}
           </Button>
           <Button type="button" onClick={onSubmit} disabled={saving}>
-            {saving ? c("saving") : c("save")}
+            {saving ? c("saving") : isEdit ? c("save") : c("create")}
           </Button>
         </DialogFooter>
       </DialogContent>

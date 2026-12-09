@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.middleware.error import BusinessRuleError, NotFoundError
@@ -16,7 +17,9 @@ from app.models.purchasing import (
     PurchaseOrderItem,
     Supplier,
 )
-from app.services import inventory_service
+from app.models.inventory import Location
+from app.services import audit_service, deletion, inventory_service
+from app.utils import paginate, slugify, unique_code
 
 
 def _sequence_number(prefix: str) -> str:
@@ -28,8 +31,21 @@ def _sequence_number(prefix: str) -> str:
 # Suppliers
 # --------------------------------------------------------------------------
 
+def _auto_supplier_code(db: Session, name: str) -> str:
+    """Derive a code for a supplier the admin did not name one for.
+
+    Codes are not something the business has — staff name a supplier and
+    nothing else — but suppliers.code is NOT NULL and unique, so one still has
+    to exist. It is a slug of the name, with a neutral stem for a name that
+    slugs to nothing and a numeric suffix to resolve a clash.
+    """
+    return unique_code(db, Supplier, slugify(name), "supplier")
+
+
 def create_supplier(db: Session, data) -> Supplier:
-    supplier = Supplier(**data.model_dump())
+    fields = data.model_dump()
+    fields["code"] = fields.get("code") or _auto_supplier_code(db, data.name)
+    supplier = Supplier(**fields)
     db.add(supplier)
     db.commit()
     db.refresh(supplier)
@@ -53,10 +69,35 @@ def update_supplier(db: Session, supplier_id: int, data) -> Supplier:
     return supplier
 
 
-def deactivate_supplier(db: Session, supplier_id: int) -> None:
+def delete_supplier(db: Session, supplier_id: int, *, actor_user_id: int | None) -> deletion.DeletionResult:
+    """Remove the supplier outright, or deactivate it if it has purchase orders.
+
+    purchase_orders.supplier_id is NOT NULL with no cascade, so the database
+    would reject the delete anyway — checking first turns a raw integrity error
+    into a message naming how many POs are in the way.
+    """
     supplier = get_supplier(db, supplier_id)
-    supplier.is_active = False
+    before = {"code": supplier.code, "name": supplier.name, "is_active": supplier.is_active}
+    blockers = deletion.find_blockers(
+        db, [("purchase_orders", select(PurchaseOrder.id).where(PurchaseOrder.supplier_id == supplier_id))]
+    )
+    if blockers:
+        supplier.is_active = False
+        mode = deletion.DEACTIVATED
+    else:
+        db.delete(supplier)
+        mode = deletion.DELETED
+    audit_service.record(
+        db,
+        actor_user_id=actor_user_id,
+        action=f"supplier.{mode}",
+        entity_type="supplier",
+        entity_id=supplier_id,
+        before=before,
+        after=None if mode == deletion.DELETED else {"is_active": False},
+    )
     db.commit()
+    return deletion.DeletionResult(mode, blockers)
 
 
 # --------------------------------------------------------------------------
@@ -95,6 +136,101 @@ def create_purchase_order(db: Session, data, actor_user_id: int) -> PurchaseOrde
     db.commit()
     db.refresh(po)
     return get_purchase_order(db, po.id)
+
+
+def attach_purchase_order_names(db: Session, orders: list[PurchaseOrder]) -> None:
+    """Resolve supplier and destination to names for a page of orders, in two
+    queries rather than two per row."""
+    if not orders:
+        return
+    supplier_ids = {order.supplier_id for order in orders}
+    location_ids = {order.destination_location_id for order in orders}
+    suppliers = {
+        row.id: row.name
+        for row in db.execute(select(Supplier).where(Supplier.id.in_(supplier_ids))).scalars()
+    }
+    locations = {
+        row.id: row.name_en or row.name_ar
+        for row in db.execute(select(Location).where(Location.id.in_(location_ids))).scalars()
+    }
+    received = {
+        row[0]: row[1]
+        for row in db.execute(
+            select(GoodsReceipt.purchase_order_id, func.count(GoodsReceipt.id))
+            .where(GoodsReceipt.purchase_order_id.in_({order.id for order in orders}))
+            .group_by(GoodsReceipt.purchase_order_id)
+        ).all()
+    }
+    for order in orders:
+        order.supplier_name = suppliers.get(order.supplier_id)
+        order.destination_name = locations.get(order.destination_location_id)
+        order.received_line_count = received.get(order.id, 0)
+
+
+def list_purchase_orders(
+    db: Session,
+    cursor: str | None,
+    limit: int,
+    *,
+    supplier_id: int | None = None,
+    status: str | None = None,
+    q: str | None = None,
+):
+    """Cursor-paginated on (created_at, id) descending — newest order first."""
+    stmt = select(PurchaseOrder).options(selectinload(PurchaseOrder.items))
+    if supplier_id is not None:
+        stmt = stmt.where(PurchaseOrder.supplier_id == supplier_id)
+    if status is not None:
+        stmt = stmt.where(PurchaseOrder.status == status)
+    if q and q.strip():
+        stmt = stmt.where(PurchaseOrder.po_number.ilike(f"%{q.strip()}%"))
+    items, next_cursor = paginate(db, stmt, PurchaseOrder, cursor, limit)
+    attach_purchase_order_names(db, items)
+    return items, next_cursor
+
+
+def attach_goods_receipt_names(db: Session, receipts: list[GoodsReceipt]) -> None:
+    if not receipts:
+        return
+    po_ids = {r.purchase_order_id for r in receipts if r.purchase_order_id}
+    location_ids = {r.location_id for r in receipts}
+    orders = {
+        row.id: row
+        for row in db.execute(select(PurchaseOrder).where(PurchaseOrder.id.in_(po_ids))).scalars()
+    } if po_ids else {}
+    supplier_ids = {order.supplier_id for order in orders.values()}
+    suppliers = {
+        row.id: row.name
+        for row in db.execute(select(Supplier).where(Supplier.id.in_(supplier_ids))).scalars()
+    } if supplier_ids else {}
+    locations = {
+        row.id: row.name_en or row.name_ar
+        for row in db.execute(select(Location).where(Location.id.in_(location_ids))).scalars()
+    }
+    for receipt in receipts:
+        order = orders.get(receipt.purchase_order_id) if receipt.purchase_order_id else None
+        receipt.po_number = order.po_number if order else None
+        receipt.supplier_name = suppliers.get(order.supplier_id) if order else None
+        receipt.location_name = locations.get(receipt.location_id)
+
+
+def list_goods_receipts(
+    db: Session,
+    cursor: str | None,
+    limit: int,
+    *,
+    purchase_order_id: int | None = None,
+    location_id: int | None = None,
+):
+    """Cursor-paginated on (created_at, id) descending — newest receipt first."""
+    stmt = select(GoodsReceipt).options(selectinload(GoodsReceipt.items))
+    if purchase_order_id is not None:
+        stmt = stmt.where(GoodsReceipt.purchase_order_id == purchase_order_id)
+    if location_id is not None:
+        stmt = stmt.where(GoodsReceipt.location_id == location_id)
+    items, next_cursor = paginate(db, stmt, GoodsReceipt, cursor, limit)
+    attach_goods_receipt_names(db, items)
+    return items, next_cursor
 
 
 def get_purchase_order(db: Session, po_id: int) -> PurchaseOrder:

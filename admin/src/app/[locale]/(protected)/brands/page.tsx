@@ -11,15 +11,15 @@ import { Breadcrumbs } from "@/components/breadcrumbs"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { DataTable } from "@/components/data-table"
 import { PageHeader } from "@/components/page-header"
-import { StatusBadge } from "@/components/status-badge"
 import { RequirePermission } from "@/components/permission/require-permission"
+import { RowActions } from "@/components/row-actions"
 import { RequireRoutePermission } from "@/components/permission/require-route-permission"
 import { BrandFormDialog } from "@/components/brands/brand-form-dialog"
-import { StatusFilter, useStatusFilter } from "@/components/status-filter"
 import { useCursorList } from "@/hooks/use-cursor-list"
 import { brandsApi } from "@/lib/api/endpoints"
 import { getErrorMessage } from "@/lib/api/error-message"
-import { translatedName } from "@/lib/format"
+import { useDeletionMessage } from "@/lib/deletion"
+import { mediaUrl, translatedName } from "@/lib/format"
 import { PERMISSIONS } from "@/lib/permissions"
 import { queryKeys } from "@/lib/query/keys"
 import type { BrandOut } from "@/lib/api/types"
@@ -35,18 +35,19 @@ export default function BrandsPage() {
 function BrandsContent() {
   const t = useTranslations("brands")
   const c = useTranslations("common")
+  const del = useTranslations("deletion")
   const locale = useLocale()
   const queryClient = useQueryClient()
 
-  const { status, setStatus, isActive } = useStatusFilter()
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<BrandOut | undefined>()
-  const [deactivating, setDeactivating] = useState<BrandOut | null>(null)
+  const [deleting, setDeleting] = useState<BrandOut | null>(null)
+  const deletionMessage = useDeletionMessage()
 
   const list = useCursorList<BrandOut>({
-    queryKey: queryKeys.brands.list({ is_active: isActive }),
+    queryKey: queryKeys.brands.list({ is_active: true }),
     fetchPage: (cursor, signal) =>
-      brandsApi.list({ cursor, limit: 20, is_active: isActive }, signal),
+      brandsApi.list({ cursor, limit: 20, is_active: true }, signal),
   })
 
   function openCreate() {
@@ -59,11 +60,12 @@ function BrandsContent() {
     setFormOpen(true)
   }
 
-  async function handleDeactivate(brand: BrandOut) {
+  async function handleDelete(brand: BrandOut) {
+    const name = translatedName(brand.translations, locale)
     try {
-      await brandsApi.deactivate(brand.id)
+      const result = await brandsApi.delete(brand.id)
       await queryClient.invalidateQueries({ queryKey: queryKeys.brands.all })
-      toast.success(t("deactivated"))
+      toast.success(deletionMessage(result, name))
     } catch (error) {
       toast.error(getErrorMessage(error, c("unknownError")))
       throw error
@@ -71,6 +73,27 @@ function BrandsContent() {
   }
 
   const columns: ColumnDef<BrandOut, unknown>[] = [
+    {
+      id: "logo",
+      header: "",
+      cell: ({ row }) =>
+        row.original.logo_key ? (
+          // Served from the API's own origin, outside Next's image optimiser,
+          // so this stays a plain img like the rest of the admin.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={mediaUrl(row.original.logo_key)}
+            alt=""
+            loading="lazy"
+            className="h-9 w-9 rounded-md border border-border object-contain"
+          />
+        ) : (
+          <div
+            className="h-9 w-9 rounded-md border border-dashed border-border"
+            aria-hidden="true"
+          />
+        ),
+    },
     {
       id: "name",
       header: t("columns.name"),
@@ -81,45 +104,14 @@ function BrandsContent() {
       ),
     },
     {
-      accessorKey: "code",
-      header: t("columns.code"),
-      cell: ({ row }) => (
-        <code className="text-xs text-muted-foreground">{row.original.code}</code>
-      ),
-    },
-    {
-      accessorKey: "sort_order",
-      header: t("columns.sortOrder"),
-    },
-    {
-      id: "status",
-      header: t("columns.status"),
-      cell: ({ row }) => (
-        <StatusBadge
-          status={row.original.is_active ? "active" : "archived"}
-          label={row.original.is_active ? c("active") : c("inactive")}
-        />
-      ),
-    },
-    {
       id: "actions",
-      header: "",
+      header: c("actions"),
       cell: ({ row }) => (
         <RequirePermission permission={PERMISSIONS.catalogManage}>
-          <div className="flex justify-end gap-1.5">
-            <Button variant="outline" size="xs" onClick={() => openEdit(row.original)}>
-              {c("edit")}
-            </Button>
-            {row.original.is_active && (
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={() => setDeactivating(row.original)}
-              >
-                {c("deactivate")}
-              </Button>
-            )}
-          </div>
+          <RowActions
+            onEdit={() => openEdit(row.original)}
+            onDelete={() => setDeleting(row.original)}
+          />
         </RequirePermission>
       ),
     },
@@ -138,7 +130,6 @@ function BrandsContent() {
         }
       />
 
-      <StatusFilter value={status} onChange={setStatus} />
 
       <DataTable
         columns={columns}
@@ -162,15 +153,16 @@ function BrandsContent() {
         />
       )}
 
-      {deactivating && (
+      {deleting && (
         <ConfirmDialog
-          open={!!deactivating}
-          onOpenChange={(open) => !open && setDeactivating(null)}
-          title={t("deactivateTitle")}
-          description={t("deactivateDescription", {
-            name: translatedName(deactivating.translations, locale),
+          open={!!deleting}
+          onOpenChange={(open) => !open && setDeleting(null)}
+          title={del("confirmTitle", {
+            name: translatedName(deleting.translations, locale),
           })}
-          onConfirm={() => handleDeactivate(deactivating)}
+          description={del("confirmDescription")}
+          confirmLabel={c("delete")}
+          onConfirm={() => handleDelete(deleting)}
         />
       )}
     </div>
