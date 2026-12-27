@@ -188,7 +188,7 @@ export function AuthForm({
 
           {!isRegister && (
             <Link
-              href="/account/login"
+              href="/account/forgot-password"
               className="inline-block text-xs text-gold-700 underline underline-offset-4"
             >
               {t("forgotPassword")}

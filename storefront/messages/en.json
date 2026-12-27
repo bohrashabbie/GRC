@@ -185,9 +185,6 @@
     "savedAddresses": "Saved addresses",
     "newAddress": "Use a new address",
     "continue": "Continue",
-    "estimatedDays": "{min}–{max} working days",
-    "estimatedNextDay": "Next day",
-    "readyIn": "Ready for collection",
     "placeOrder": "Place order",
     "processing": "Processing your payment…",
     "processingBody": "Don't close this window.",
@@ -281,7 +278,17 @@
     "badCredentials": "Email or password is incorrect",
     "submitting": "Please wait…",
     "continueAsGuest": "Continue as guest",
-    "or": "or"
+    "or": "or",
+    "resetTitle": "Reset your password",
+    "forgotIntro": "Enter the email of your account and we'll send you a link to choose a new password.",
+    "sendResetLink": "Send reset link",
+    "resetSent": "If {email} has an account, a reset link is on its way. It works for one hour. Check your spam folder too.",
+    "resetUnavailable": "We can't send reset emails right now. Message us and we'll help you:",
+    "resetFailed": "Something went wrong. Please try again.",
+    "resetIntro": "Choose a new password for your account.",
+    "resetDone": "Your password has been changed. You can sign in with it now.",
+    "resetExpired": "This link has expired or was already used. Ask for a new one.",
+    "backToSignIn": "Back to sign in"
   },
   "orders": {
     "orderNumber": "Order {number}",

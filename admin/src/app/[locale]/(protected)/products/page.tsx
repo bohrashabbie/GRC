@@ -8,7 +8,6 @@ import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Input } from "@/components/ui/input"
 import {
   Select,
   SelectContent,
@@ -20,6 +19,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { DataTable } from "@/components/data-table"
 import { PageHeader } from "@/components/page-header"
+import { SearchInput } from "@/components/search-input"
 import { StatusBadge } from "@/components/status-badge"
 import { RequirePermission } from "@/components/permission/require-permission"
 import { RowActions } from "@/components/row-actions"
@@ -254,9 +254,9 @@ function ProductsContent() {
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <Input
-          value={search ?? ""}
-          onChange={(event) => setSearchParam(event.target.value || null)}
+        <SearchInput
+          value={search}
+          onChange={setSearchParam}
           placeholder={t("searchPlaceholder")}
           className="w-64"
         />

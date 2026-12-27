@@ -97,6 +97,7 @@ DEFAULT_SETTINGS: dict[str, tuple[object, str, bool]] = {
     "shipping.rate.standard": ("25.000", "shipping", True),
     "shipping.rate.express": ("45.000", "shipping", True),
     "shipping.rate.pickup": ("0.000", "shipping", True),
+    "shipping.rate.international": ("25.000", "shipping", True),
     # Kuwait levies no VAT; this exists so a future rate needs no deploy.
     "tax.country_code": ("KW", "tax", False),
     "tax.default_rate": ("0", "tax", False),

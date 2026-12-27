@@ -7,7 +7,6 @@ import { useState } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import {
   Select,
   SelectContent,
@@ -18,6 +17,7 @@ import {
 import { Breadcrumbs } from "@/components/breadcrumbs"
 import { DataTable } from "@/components/data-table"
 import { PageHeader } from "@/components/page-header"
+import { SearchInput } from "@/components/search-input"
 import { StatusBadge } from "@/components/status-badge"
 import { RequirePermission } from "@/components/permission/require-permission"
 import { RequireRoutePermission } from "@/components/permission/require-route-permission"
@@ -160,9 +160,9 @@ function PurchaseOrdersContent() {
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <Input
-          value={search ?? ""}
-          onChange={(event) => setSearchParam(event.target.value || null)}
+        <SearchInput
+          value={search}
+          onChange={setSearchParam}
           placeholder={t("searchPlaceholder")}
           className="w-56"
         />

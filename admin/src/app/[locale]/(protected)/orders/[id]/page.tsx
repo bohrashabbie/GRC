@@ -21,6 +21,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Breadcrumbs } from "@/components/breadcrumbs"
+import { InternationalBadge } from "@/components/orders/international-badge"
 import { PageHeader } from "@/components/page-header"
 import { StatusBadge } from "@/components/status-badge"
 import { RequirePermission } from "@/components/permission/require-permission"
@@ -85,6 +86,7 @@ function OrderDetailContent() {
             description={`${order.email ?? order.phone_e164 ?? ""} · ${format.dateTime(new Date(order.placed_at), "long")}`}
             action={
               <div className="flex items-center gap-2">
+                <InternationalBadge order={order} />
                 <StatusBadge status={order.status} />
                 <StatusBadge status={order.payment_status} />
               </div>

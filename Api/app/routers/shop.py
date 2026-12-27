@@ -4,16 +4,17 @@ import hmac
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.database import get_db
+from app import mailer
+from app.database import get_db, run_with_session
 from app.config import settings
-from app.middleware.error import AuthenticationError
+from app.middleware.error import AuthenticationError, BusinessRuleError
 from app.middleware.security import decode_customer_access_token
 from app.models.customers import Customer
 from app.models.system import Setting
@@ -25,11 +26,13 @@ from app.schemas.shop import (
     ContactIn,
     CouponCheckIn,
     CustomerOut,
+    ForgotPasswordIn,
     LoginIn,
     NewsletterSubscribeIn,
     PasswordChangeIn,
     ProfileUpdateIn,
     RegisterIn,
+    ResetPasswordIn,
     SessionOut,
     StockCheckIn,
     VariantStockOut,
@@ -423,6 +426,31 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
 def login(payload: LoginIn, db: Session = Depends(get_db)):
     customer, token = account_service.login(db, payload.email, payload.password)
     return {"token": token, "customer": _customer_payload(customer)}
+
+
+@router.post("/account/forgot-password", status_code=status.HTTP_202_ACCEPTED)
+def forgot_password(
+    payload: ForgotPasswordIn,
+    background: BackgroundTasks,
+    accept_language: str | None = Header(None),
+) -> dict:
+    """The same answer whether or not the account exists."""
+    if not mailer.is_enabled():
+        raise BusinessRuleError(
+            "Password reset by email is not available right now.", code="email_unavailable"
+        )
+    background.add_task(
+        run_with_session,
+        account_service.request_password_reset,
+        payload.email,
+        shop_service.locale_from_header(accept_language),
+    )
+    return {"ok": True}
+
+
+@router.post("/account/reset-password", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
+def reset_password(payload: ResetPasswordIn, db: Session = Depends(get_db)) -> None:
+    account_service.reset_password(db, payload.token, payload.new_password)
 
 
 @router.get("/account/me", response_model=CustomerOut)

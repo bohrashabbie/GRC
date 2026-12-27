@@ -52,3 +52,10 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+def run_with_session(task, *args) -> None:
+    """Run a service call as a background task, on a session of its own: the
+    request's session is closed before the task starts."""
+    with SessionLocal() as db:
+        task(db, *args)

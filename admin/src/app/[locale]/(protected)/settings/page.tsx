@@ -23,6 +23,7 @@ import { Breadcrumbs } from "@/components/breadcrumbs"
 import { PageHeader } from "@/components/page-header"
 import { RequirePermission } from "@/components/permission/require-permission"
 import { ContactDetailsCard } from "@/components/settings/contact-details-card"
+import { DeliveryCard } from "@/components/settings/delivery-card"
 import { RowActions } from "@/components/row-actions"
 import { RequireRoutePermission } from "@/components/permission/require-route-permission"
 import { SettingEditDialog } from "@/components/settings/setting-edit-dialog"
@@ -45,7 +46,8 @@ export default function SettingsPage() {
   )
 }
 
-const CONTACT_GROUP = "contact"
+// These have a form of their own above the raw list.
+const GROUPS_WITH_A_FORM = ["contact", "shipping"]
 
 function SettingsContent() {
   const t = useTranslations("settings")
@@ -59,11 +61,11 @@ function SettingsContent() {
   })
 
   // Grouped by the backend's `group` column so related settings sit together.
-  // The contact group is left out: it has a proper form above rather than a
-  // row of raw JSON, and showing both invites editing the same key twice.
+  // Groups with a proper form above are left out: showing both invites editing
+  // the same key twice.
   const byGroup = new Map<string, SettingOut[]>()
   for (const setting of settingsQuery.data ?? []) {
-    if (setting.group === CONTACT_GROUP) continue
+    if (GROUPS_WITH_A_FORM.includes(setting.group)) continue
     const list = byGroup.get(setting.group) ?? []
     list.push(setting)
     byGroup.set(setting.group, list)
@@ -76,6 +78,8 @@ function SettingsContent() {
       <PageHeader title={t("title")} description={t("description")} />
 
       <ContactDetailsCard />
+
+      <DeliveryCard />
 
       {settingsQuery.isLoading && <ListLoadingSkeleton rows={5} />}
       {settingsQuery.isError && (

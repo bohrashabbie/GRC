@@ -39,7 +39,7 @@ from app.models.catalog import (
     Variant,
     VariantOptionValue,
 )
-from app.services import checkout_service, cms_service, inventory_service
+from app.services import checkout_service, cms_service, inventory_service, system_service
 
 
 _PAYMENT_METHOD_TEXT = {
@@ -50,41 +50,32 @@ _PAYMENT_METHOD_TEXT = {
 }
 
 
-_SHIPPING_METHOD_TEXT = {
-    "standard": {
-        "ar": ("الشحن القياسي", "مجاني للطلبات فوق {free} دينار"),
-        "en": ("Standard delivery", "Free on orders over {free} KWD"),
-        "days": {"min": 2, "max": 4},
-    },
-    "express": {
-        "ar": ("الشحن السريع", "توصيل في اليوم التالي"),
-        "en": ("Express delivery", "Next-day delivery"),
-        "days": {"min": 1, "max": 1},
-    },
-    "pickup": {
-        "ar": ("الاستلام من الفرع", "جاهز خلال 3 ساعات"),
-        "en": ("Collect in store", "Ready within 3 hours"),
-        "days": None,
-    },
+_SHIPPING_METHOD_NAMES = {
+    "standard": {"ar": "الشحن القياسي", "en": "Standard delivery"},
+    "express": {"ar": "الشحن السريع", "en": "Express delivery"},
+    "pickup": {"ar": "الاستلام من الفرع", "en": "Collect in store"},
+    "international": {"ar": "الشحن الدولي", "en": "International delivery"},
 }
 
 
 def shipping_methods(db: Session, locale: str) -> list[dict]:
-    """The delivery options, priced from the same Settings the checkout charges
-    by. The storefront used to show prices written into its own code, so a
-    change in the admin reached the bill but never the screen."""
-    free_from = checkout_service.free_shipping_threshold(db)
+    """The delivery options, priced and worded from the same Settings the
+    checkout charges by. `scope` says which addresses each one is for."""
+    free_from = f"{checkout_service.free_shipping_threshold(db).normalize():f}"
     methods = []
-    for method_id, text in _SHIPPING_METHOD_TEXT.items():
-        name, description = text[locale]
+    for method_id, name in _SHIPPING_METHOD_NAMES.items():
+        text = system_service.setting_value(db, f"shipping.text.{method_id}_{locale}", "")
+        # replace, not format: a stray brace typed in the admin must not break checkout.
+        description = str(text).strip().replace("{free}", free_from)
         methods.append(
             {
                 "id": method_id,
-                "name": name,
-                "description": description.format(free=f"{free_from.normalize():f}"),
+                "name": name[locale],
+                "description": description or None,
                 "price": f"{checkout_service.shipping_rate(db, method_id):.3f}",
-                "estimated_days": text["days"],
-                "carrier_name": None,
+                "scope": "international"
+                if method_id == checkout_service.INTERNATIONAL_METHOD
+                else "kuwait",
             }
         )
     return methods

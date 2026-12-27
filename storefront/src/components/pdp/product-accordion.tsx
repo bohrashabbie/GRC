@@ -17,13 +17,17 @@ export function ProductAccordion({
   product,
   locale,
   freeShippingFrom,
+  shippingText,
 }: {
   product: ProductDetail;
   locale: Locale;
   freeShippingFrom: string;
+  /** Written by staff in Settings. Empty hides the section. */
+  shippingText?: string;
 }) {
   const t = useTranslations("pdp");
   const [open, setOpen] = useState<string | null>("description");
+  const shipping = shippingText ?? t("shippingBody", { amount: freeShippingFrom });
 
   const sections = [
     {
@@ -51,11 +55,17 @@ export function ProductAccordion({
         </dl>
       ),
     },
-    {
-      id: "shipping",
-      title: t("shippingReturns"),
-      content: <p className="text-sm leading-relaxed text-ink-600">{t("shippingBody", { amount: freeShippingFrom })}</p>,
-    },
+    ...(shipping
+      ? [
+          {
+            id: "shipping",
+            title: t("shippingReturns"),
+            content: (
+              <p className="whitespace-pre-line text-sm leading-relaxed text-ink-600">{shipping}</p>
+            ),
+          },
+        ]
+      : []),
   ];
 
   void locale;

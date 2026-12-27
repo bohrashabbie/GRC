@@ -7,6 +7,7 @@ import { ProductRail } from "@/components/product/product-rail";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { UspStrip } from "@/components/layout/usp-strip";
 import { getFreeShippingThreshold } from "@/lib/free-shipping";
+import { getDeliveryText } from "@/lib/shop-api";
 import { getBanners, getBrands, getCategoryTree, getCollection } from "@/lib/shop-api";
 import type { Locale } from "@/i18n/routing";
 
@@ -117,7 +118,10 @@ export default async function HomePage({ params }: { params: Promise<{ locale: s
         </section>
       )}
 
-      <UspStrip freeShippingFrom={await getFreeShippingThreshold(typedLocale)} />
+      <UspStrip
+        freeShippingFrom={await getFreeShippingThreshold(typedLocale)}
+        deliveryText={(await getDeliveryText(typedLocale)).home}
+      />
     </>
   );
 }

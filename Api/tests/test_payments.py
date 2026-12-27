@@ -466,7 +466,7 @@ def test_a_guest_can_place_an_order(factory, session, gateway):
     assert order.email == "shopper@example.com"
 
 
-def _gulf_payload(variant_id: int, country: str, shipping: str = "standard"):
+def _gulf_payload(variant_id: int, country: str, shipping: str = "international"):
     payload = _payload(variant_id)
     payload.shipping_method_id = shipping
     payload.shipping_address = SimpleNamespace(
@@ -507,6 +507,22 @@ def test_store_pickup_is_refused_outside_kuwait(factory, session, gateway):
     assert _on_hand(session, variant_id) == 5
 
 
+@pytest.mark.parametrize(("country", "method"), [("SA", "standard"), ("SA", "express"), ("KW", "international")])
+def test_the_delivery_option_must_match_the_country(factory, session, gateway, country, method):
+    """Otherwise a Gulf address could be sent at the Kuwait price."""
+    variant_id = factory.product(stock=5).variants[0].id
+    if country == "KW":
+        payload = _payload(variant_id)
+        payload.shipping_method_id = method
+    else:
+        payload = _gulf_payload(variant_id, country, shipping=method)
+
+    with pytest.raises(BusinessRuleError) as exc:
+        checkout_service.create_order(session, payload)
+
+    assert exc.value.code == "shipping_country_mismatch"
+
+
 def test_the_checkout_schema_refuses_cash_and_incomplete_addresses():
     from pydantic import ValidationError
 
@@ -539,6 +555,7 @@ def test_delivery_options_show_the_prices_staff_set(session, monkeypatch):
         "shipping.rate.standard": Decimal("2.5"),
         "shipping.rate.express": Decimal("3.75"),
         "shipping.rate.pickup": Decimal("0"),
+        "shipping.rate.international": Decimal("9"),
         "shipping.free_threshold": Decimal("25"),
     }
     monkeypatch.setattr(system_service, "decimal_setting", lambda _db, key, default: values.get(key, default))
@@ -548,7 +565,11 @@ def test_delivery_options_show_the_prices_staff_set(session, monkeypatch):
     assert (methods["standard"]["price"], methods["express"]["price"], methods["pickup"]["price"]) == (
         "2.500", "3.750", "0.000"
     )
-    assert methods["standard"]["description"] == "Free on orders over 25 KWD"
+    assert methods["international"]["price"] == "9.000"
+    assert {m["scope"] for m in methods.values()} == {"kuwait", "international"}
+    assert methods["standard"]["description"].endswith("Free on orders over 25 KWD")
+    # Abroad is never free, whatever the order is worth.
+    assert checkout_service._shipping_total(session, "international", Decimal("500")) == Decimal("9")
     assert checkout_service._shipping_total(session, "standard", Decimal("24.999")) == Decimal("2.500")
     assert checkout_service._shipping_total(session, "standard", Decimal("25")) == Decimal("0")
     assert checkout_service._shipping_total(session, "express", Decimal("30")) == Decimal("3.750")

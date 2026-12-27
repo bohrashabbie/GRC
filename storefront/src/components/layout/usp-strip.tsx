@@ -2,16 +2,18 @@ import { useTranslations } from "next-intl";
 
 import { ReturnIcon, ShieldIcon, TruckIcon } from "@/components/ui/icons";
 
-/**
- * Static copy by design — this is a brand promise, not merchandising, and
- * putting it behind a CMS table would mean a migration for a sentence that
- * changes once a year.
- */
-export function UspStrip({ freeShippingFrom }: { freeShippingFrom: string }) {
+/** The delivery line comes from Settings in the admin; the rest is fixed copy. */
+export function UspStrip({
+  freeShippingFrom,
+  deliveryText,
+}: {
+  freeShippingFrom: string;
+  deliveryText?: string;
+}) {
   const t = useTranslations("usp");
 
   const items = [
-    { Icon: TruckIcon, title: t("shippingTitle", { amount: freeShippingFrom }), body: t("shippingBody") },
+    { Icon: TruckIcon, title: t("shippingTitle", { amount: freeShippingFrom }), body: deliveryText ?? t("shippingBody") },
     { Icon: ReturnIcon, title: t("returnsTitle"), body: t("returnsBody") },
     { Icon: ShieldIcon, title: t("paymentTitle"), body: t("paymentBody") },
   ];

@@ -132,8 +132,14 @@
     "forgotSubmit": "Send reset link",
     "forgotSending": "Sending…",
     "forgotSent": "If that email belongs to a staff account, a reset link is on its way.",
-    "forgotSentHint": "No email service is configured in development — the reset token is written to the API server log.",
-    "backToLogin": "Back to sign in"
+    "forgotSentHint": "The link works once and expires in 30 minutes. Check the spam folder too.",
+    "backToLogin": "Back to sign in",
+    "resetUnavailable": "Password reset by email is not set up yet. Ask the owner for help.",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm password",
+    "passwordMismatch": "The two passwords don't match.",
+    "resetExpired": "This link has expired or was already used. Ask for a new one.",
+    "resetDone": "Your password has been changed. You can sign in with it now."
   },
   "validation": {
     "emailRequired": "Email is required.",
@@ -169,15 +175,11 @@
     "hints": {
       "emailImmutable": "Email can't be changed after the account is created.",
       "passwordOnCreate": "Set an initial password. The user should change it after first sign-in.",
-      "isActive": "Inactive accounts can't sign in. Accounts are deactivated, never deleted, because they're referenced by audit history."
+      "isActive": "Inactive accounts can't sign in. To remove someone for good, delete them from the staff list."
     },
     "empty": "No staff users match these filters.",
     "created": "User created.",
     "updated": "User updated.",
-    "deactivated": "User deactivated.",
-    "deactivate": "Deactivate",
-    "deactivateTitle": "Deactivate this user?",
-    "deactivateDescription": "{name} will no longer be able to sign in. Their history is kept and the account can be reactivated later.",
     "filterStatus": "Account status",
     "noSearchHint": "The API doesn't support searching users by name or email yet — filter by status instead.",
     "roles": {
@@ -202,7 +204,10 @@
       "revokeDescription": "{role} will be removed from {name}. They immediately lose every permission it granted.",
       "assignAtCreationHint": "Tick any roles to grant immediately. You can add or remove roles later from the user's page.",
       "assignFailedOnCreate": "The user was created, but these roles couldn't be assigned: {roles}. Try assigning them again from the user's page."
-    }
+    },
+    "deleted": "{name} was deleted.",
+    "deleteTitle": "Delete {name}?",
+    "deleteDescription": "They are signed out straight away and can't sign in again. Orders and history they worked on are kept. To pause an account instead, open it and switch it off."
   },
   "roles": {
     "title": "Roles & permissions",
@@ -1037,7 +1042,27 @@
     "jsonInvalid": "That isn't valid JSON.",
     "jsonHint": "Values are stored as JSON — use quotes for text, no quotes for numbers, true/false for switches.",
     "confirmTitle": "Update {key}?",
-    "confirmDescription": "This changes store behaviour immediately and is recorded in the audit log."
+    "confirmDescription": "This changes store behaviour immediately and is recorded in the audit log.",
+    "delivery": {
+      "title": "Delivery and returns",
+      "description": "What customers pay for delivery and read about it. Write '{free}' where the free-delivery amount should appear.",
+      "freeFrom": "Free standard delivery from (KWD)",
+      "price": "Price (KWD)",
+      "textEn": "Text (English)",
+      "textAr": "Text (Arabic)",
+      "priceInvalid": "Enter a price such as 1.500",
+      "internationalHint": "The only option for addresses outside Kuwait (Saudi Arabia, UAE, Qatar, Bahrain, Oman). It is never free.",
+      "homeTitle": "Delivery line on the home page",
+      "returnsTitle": "Shipping & returns",
+      "returnsHint": "Shown on every product page. Clear both boxes to hide it.",
+      "saved": "Delivery settings saved.",
+      "methods": {
+        "standard": "Standard delivery",
+        "express": "Express delivery",
+        "pickup": "Collect in store",
+        "international": "International delivery"
+      }
+    }
   },
   "audit": {
     "title": "Audit log",

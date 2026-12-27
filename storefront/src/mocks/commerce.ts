@@ -412,26 +412,30 @@ export function fixtureShippingMethods(locale: LocaleCode, freeShippingFrom = "2
     {
       id: "standard",
       name: isAr ? "الشحن القياسي" : "Standard delivery",
-      description: isAr ? `مجاني للطلبات فوق ${freeShippingFrom} دينار` : `Free on orders over ${freeShippingFrom} KWD`,
+      description: isAr ? `2–4 أيام عمل · مجاني للطلبات فوق ${freeShippingFrom} دينار` : `2–4 working days · Free on orders over ${freeShippingFrom} KWD`,
       price: "25.00",
-      estimated_days: { min: 2, max: 4 },
-      carrier_name: "SMSA",
+      scope: "kuwait",
     },
     {
       id: "express",
       name: isAr ? "الشحن السريع" : "Express delivery",
       description: isAr ? "توصيل في اليوم التالي" : "Next-day delivery",
       price: "45.00",
-      estimated_days: { min: 1, max: 1 },
-      carrier_name: "Aramex",
+      scope: "kuwait",
     },
     {
       id: "pickup",
       name: isAr ? "الاستلام من الفرع" : "Collect in store",
       description: isAr ? "جاهز خلال 3 ساعات" : "Ready within 3 hours",
       price: "0.00",
-      estimated_days: null,
-      carrier_name: null,
+      scope: "kuwait",
+    },
+    {
+      id: "international",
+      name: isAr ? "الشحن الدولي" : "International delivery",
+      description: isAr ? "التوصيل خارج الكويت" : "Delivery outside Kuwait",
+      price: "25.00",
+      scope: "international",
     },
   ];
 }

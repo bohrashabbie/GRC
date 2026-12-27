@@ -142,8 +142,8 @@ export const usersApi = {
   update: (userId: number, payload: UserUpdate) =>
     api.patch<UserOut>(`/users/${userId}`, payload),
 
-  /** Soft-deactivate. The backend never hard-deletes a user (CLAUDE.md rule 4). */
-  deactivate: (userId: number) => api.del(`/users/${userId}`),
+  /** Removes a staff member. The backend keeps the row for its history. */
+  remove: (userId: number) => api.del(`/users/${userId}`),
 
   listRoles: (userId: number, signal?: AbortSignal) =>
     api.get<UserRoleAssignmentOut[]>(`/users/${userId}/roles`, { signal }),

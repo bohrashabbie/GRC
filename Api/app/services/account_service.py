@@ -10,9 +10,8 @@ Simplifications, stated rather than hidden:
   - No refresh rotation. One long-lived customer token, held in an httpOnly
     cookie by the storefront. Being logged out mid-browse is a lost sale, and
     the token grants nothing beyond one shopper's own wishlist and orders.
-  - No email verification. verification_tokens is out of scope and there is no
-    mail transport in this build, so `email_verified_at` stays null rather than
-    being set to a lie.
+  - No email verification. verification_tokens is out of scope, so
+    `email_verified_at` stays null rather than being set to a lie.
 """
 
 from __future__ import annotations
@@ -22,10 +21,16 @@ from datetime import datetime, timezone
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app import mailer
+from app.cache import allow_once
+from app.config import settings
 from app.middleware.error import AuthenticationError, ConflictError, NotFoundError
 from app.middleware.security import (
     create_customer_access_token,
+    create_customer_reset_token,
+    customer_id_from_reset_token,
     hash_password,
+    reset_token_matches,
     verify_password,
 )
 from app.models.customers import Customer, WishlistItem
@@ -104,6 +109,65 @@ def login(db: Session, email: str, password: str) -> tuple[Customer, str]:
     db.commit()
     db.refresh(customer)
     return customer, create_customer_access_token(customer.id)
+
+
+_RESET_EMAIL = {
+    "en": (
+        "Reset your GR8 password",
+        "Hello {name},\n\n"
+        "Open this link to choose a new password:\n{link}\n\n"
+        "It works once and expires in {minutes} minutes. If you did not ask for "
+        "this, ignore this email and your password stays the same.\n\nGR8",
+    ),
+    "ar": (
+        "إعادة تعيين كلمة مرور GR8",
+        "مرحبًا {name}،\n\n"
+        "افتح هذا الرابط لاختيار كلمة مرور جديدة:\n{link}\n\n"
+        "يعمل الرابط مرة واحدة وتنتهي صلاحيته خلال {minutes} دقيقة. إذا لم تطلب ذلك "
+        "فتجاهل هذه الرسالة وستبقى كلمة مرورك كما هي.\n\nGR8",
+    ),
+}
+
+
+def request_password_reset(db: Session, email: str, locale: str) -> None:
+    """Email a reset link. Run in the background, and silent about whether the
+    account exists, so the endpoint cannot be used to look people up."""
+    customer = db.execute(
+        select(Customer).where(Customer.email == email.strip().lower())
+    ).scalar_one_or_none()
+    if customer is None or not customer.is_active or not allow_once(f"reset:customer:{customer.id}", 60):
+        return
+    token = create_customer_reset_token(customer.id, customer.password_hash)
+    subject, body = _RESET_EMAIL[locale]
+    mailer.send(
+        customer.email,
+        subject,
+        body.format(
+            name=customer.first_name or "",
+            link=f"{settings.storefront_base_url}/{locale}/account/reset-password?token={token}",
+            minutes=settings.password_reset_token_expire_minutes,
+        ),
+    )
+
+
+def reset_password(db: Session, token: str, new_password: str) -> None:
+    customer_id = customer_id_from_reset_token(token)
+    customer = db.get(Customer, customer_id) if customer_id is not None else None
+    if (
+        customer is None
+        or not customer.is_active
+        or not reset_token_matches(token, customer.password_hash)
+    ):
+        raise AuthenticationError(
+            "This reset link has expired or was already used.", code="reset_link_invalid"
+        )
+    if len(new_password) < MIN_PASSWORD_LENGTH:
+        raise ConflictError(
+            f"Password must be at least {MIN_PASSWORD_LENGTH} characters.",
+            code="password_too_short",
+        )
+    customer.password_hash = hash_password(new_password)
+    db.commit()
 
 
 def get_customer(db: Session, customer_id: int) -> Customer:

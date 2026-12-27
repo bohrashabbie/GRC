@@ -154,6 +154,8 @@ async function shopFetch<T>(path: string, options: FetchOptions): Promise<T> {
     );
   }
 
+  // 204: done, and nothing to read.
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -335,6 +337,25 @@ export async function getFreeShippingThreshold(locale: LocaleCode): Promise<stri
   const value = Number(settings["shipping.free_threshold"]);
   // Only when the API cannot be asked. Keep it equal to the API default.
   return Number.isFinite(value) && value > 0 ? String(value) : "25";
+}
+
+/**
+ * Delivery wording staff write in Settings. Undefined when the API could not be
+ * asked, so the caller falls back to its built-in line; empty when staff
+ * cleared it on purpose, so the line is left out.
+ */
+export async function getDeliveryText(
+  locale: LocaleCode,
+): Promise<{ home?: string; returns?: string }> {
+  const [settings, freeFrom] = await Promise.all([
+    getPublicSettings(locale),
+    getFreeShippingThreshold(locale),
+  ]);
+  const read = (key: string) => {
+    const value = settings[`shipping.text.${key}_${locale}`];
+    return typeof value === "string" ? value.trim().replaceAll("{free}", freeFrom) : undefined;
+  };
+  return { home: read("home"), returns: read("returns") };
 }
 
 /**
@@ -780,6 +801,29 @@ export async function changePassword(
     method: "POST",
     body: { current_password: currentPassword, new_password: newPassword },
     token,
+  });
+}
+
+/** Asks for a reset email. Answers the same whether or not the account exists. */
+export async function requestPasswordReset(email: string, locale: LocaleCode): Promise<void> {
+  await shopFetch<unknown>("/account/forgot-password", {
+    locale,
+    revalidate: false,
+    method: "POST",
+    body: { email },
+  });
+}
+
+export async function resetPassword(
+  token: string,
+  newPassword: string,
+  locale: LocaleCode,
+): Promise<void> {
+  await shopFetch<unknown>("/account/reset-password", {
+    locale,
+    revalidate: false,
+    method: "POST",
+    body: { token, new_password: newPassword },
   });
 }
 

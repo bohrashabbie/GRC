@@ -17,6 +17,8 @@ import {
   placeOrder,
   registerCustomer,
   removeFromWishlist,
+  requestPasswordReset,
+  resetPassword,
   saveToWishlist,
   sendContactMessage,
   updateProfile,
@@ -356,5 +358,29 @@ export async function accountAddresses(locale: LocaleCode): Promise<Address[]> {
     return await fetchAccountAddresses(token, locale);
   } catch {
     return [];
+  }
+}
+
+export async function sendPasswordReset(email: string, locale: LocaleCode): Promise<SaveResult> {
+  try {
+    await requestPasswordReset(email, locale);
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof ShopApiError) return { ok: false, code: error.code, message: error.message };
+    return { ok: false, code: "unreachable", message: "Could not reach the server." };
+  }
+}
+
+export async function chooseNewPassword(
+  token: string,
+  newPassword: string,
+  locale: LocaleCode,
+): Promise<SaveResult> {
+  try {
+    await resetPassword(token, newPassword, locale);
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof ShopApiError) return { ok: false, code: error.code, message: error.message };
+    return { ok: false, code: "unreachable", message: "Could not reach the server." };
   }
 }

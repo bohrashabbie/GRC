@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
 from passlib.hash import argon2
-from sqlalchemy import or_, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
+from app import mailer
 from app.cache import (
+    allow_once,
     AUTHZ_TTL_SECONDS,
     CACHE_TTL_SECONDS,
     Namespace,
@@ -41,8 +42,6 @@ from app.models.auth import (
     UserRole,
     UserSession,
 )
-
-logger = logging.getLogger("app.auth")
 
 MAX_FAILED_LOGINS = 5
 LOCKOUT_MINUTES = 15
@@ -148,10 +147,25 @@ def revoke_session(db: Session, refresh_token: str) -> None:
         db.commit()
 
 
-def request_password_reset(db: Session, email: str, ip: str | None) -> None:
+_RESET_EMAIL = {
+    "en": (
+        "Reset your GR8 admin password",
+        "Hello {name},\n\nOpen this link to choose a new password for the GR8 admin:\n{link}\n\n"
+        "It works once and expires in {minutes} minutes. If you did not ask for this, ignore this email.",
+    ),
+    "ar": (
+        "إعادة تعيين كلمة مرور لوحة GR8",
+        "مرحبًا {name}،\n\nافتح هذا الرابط لاختيار كلمة مرور جديدة للوحة تحكم GR8:\n{link}\n\n"
+        "يعمل الرابط مرة واحدة وتنتهي صلاحيته خلال {minutes} دقيقة. إذا لم تطلب ذلك فتجاهل هذه الرسالة.",
+    ),
+}
+
+
+def request_password_reset(db: Session, email: str, ip: str | None, locale: str = "ar") -> None:
+    """Runs in the background, so the reply never reveals whether the email exists."""
     user = _get_active_user_by_email(db, email)
-    if user is None:
-        return  # never reveal whether the email exists
+    if user is None or not allow_once(f"reset:user:{user.id}", 60):
+        return
 
     raw_token = secrets.token_urlsafe(32)
     db.add(
@@ -163,9 +177,13 @@ def request_password_reset(db: Session, email: str, ip: str | None) -> None:
         )
     )
     db.commit()
-    # No email/SMS service exists yet in this build; log server-side so the
-    # flow is testable in dev. Wire up real delivery before this ships.
-    logger.info("Password reset token for user_id=%s: %s", user.id, raw_token)
+    link = f"{settings.admin_base_url}/{locale}/reset-password?token={raw_token}"
+    subject, body = _RESET_EMAIL[locale]
+    mailer.send(
+        user.email,
+        subject,
+        body.format(name=user.full_name, link=link, minutes=PASSWORD_RESET_EXPIRE_MINUTES),
+    )
 
 
 def confirm_password_reset(db: Session, token: str, new_password: str) -> None:
@@ -178,11 +196,13 @@ def confirm_password_reset(db: Session, token: str, new_password: str) -> None:
         raise AuthenticationError("Reset token is invalid or expired.")
 
     user = db.get(User, reset.user_id)
-    if user is None:
+    if user is None or not user.is_active:
         raise AuthenticationError("Reset token is invalid or expired.")
 
     user.password_hash = hash_password(new_password)
     user.password_changed_at = datetime.now(timezone.utc)
+    user.failed_login_count = 0
+    user.locked_until = None
     reset.consumed_at = datetime.now(timezone.utc)
     db.execute(
         update(UserSession)
@@ -308,7 +328,7 @@ def create_user(db: Session, data, actor_user_id: int | None) -> User:
 
 def get_user(db: Session, user_id: int) -> User:
     user = db.get(User, user_id)
-    if user is None:
+    if user is None or user.deleted_at is not None:
         raise NotFoundError("User not found")
     return user
 
@@ -334,20 +354,47 @@ def update_user(db: Session, user_id: int, data, actor_user_id: int | None) -> U
     return user
 
 
-def deactivate_user(db: Session, user_id: int, actor_user_id: int | None) -> None:
+def _is_owner(db: Session, user_id: int | None) -> bool:
+    return db.execute(
+        select(UserRole.id)
+        .join(Role, Role.id == UserRole.role_id)
+        .where(UserRole.user_id == user_id, Role.code == "owner")
+        .limit(1)
+    ).first() is not None
+
+
+def remove_user(db: Session, user_id: int, actor_user_id: int | None) -> None:
+    """Remove a staff member for good: signed out everywhere, roles gone, and
+    off the list. The row itself stays (Hard Rule 4), because orders, stock
+    movements and the audit log name it. Its email is released, so the same
+    person can be added again later."""
     user = get_user(db, user_id)
-    if not user.is_active:
-        return
+    if user.id == actor_user_id:
+        raise BusinessRuleError("You cannot delete your own account.", code="cannot_delete_self")
+    # Also what keeps at least one owner: an owner can only be removed by
+    # another one.
+    if _is_owner(db, user.id) and not _is_owner(db, actor_user_id):
+        raise BusinessRuleError("Only an owner can delete an owner.", code="owner_only")
+
+    now = datetime.now(timezone.utc)
     audit_service.record(
         db,
         actor_user_id=actor_user_id,
-        action="user.update",
+        action="user.delete",
         entity_type="user",
         entity_id=user.id,
-        before={"is_active": True},
-        after={"is_active": False},
+        before={"email": user.email, "full_name": user.full_name, "is_active": user.is_active},
+        after={"deleted_at": now.isoformat()},
     )
     user.is_active = False
+    user.deleted_at = now
+    user.email = f"deleted-{user.id}-{user.email}"
+    db.execute(delete(UserRole).where(UserRole.user_id == user.id))
+    db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
     db.commit()
     invalidate_authz(user_id)
 

@@ -78,10 +78,11 @@ export function CheckoutFlow({
   // The draft is keyed to an account, or to "guest" for this tab's guest.
   const draftOwner = isGuest ? "guest" : email;
   const isKuwait = (address.country_code ?? "KW") === "KW";
-  // Store pickup is in Kuwait, so it is not offered for an address abroad.
-  const availableShipping = isKuwait
-    ? shippingMethods
-    : shippingMethods.filter((method) => method.id !== "pickup");
+  // Kuwait has standard, express and pickup; every other country has the one
+  // international option, at its own price.
+  const availableShipping = shippingMethods.filter(
+    (method) => method.scope === (isKuwait ? "kuwait" : "international"),
+  );
   const canPay = paymentMethods.some((method) => method.is_available);
   const [isPaying, setIsPaying] = useState(false);
   // The server's own message, not a blanket "payment failed". Cash on delivery
@@ -131,8 +132,7 @@ export function CheckoutFlow({
     }
   }, [isDraftLoaded, draftOwner, guestEmail, address, shippingId, paymentCode]);
 
-  // Switching the address abroad while pickup is chosen moves to the first
-  // method that can actually reach it.
+  // Changing the country changes which methods can reach the address.
   useEffect(() => {
     if (!availableShipping.some((method) => method.id === shippingId) && availableShipping[0]) {
       setShippingId(availableShipping[0].id);
@@ -370,17 +370,11 @@ export function CheckoutFlow({
                                       : formatPrice(method.price, locale)}
                                   </span>
                                 </span>
-                                <span className="mt-1 block text-2xs text-ink-500">
-                                  {method.estimated_days
-                                    ? method.estimated_days.min === method.estimated_days.max
-                                      ? t("estimatedNextDay")
-                                      : t("estimatedDays", {
-                                          min: method.estimated_days.min,
-                                          max: method.estimated_days.max,
-                                        })
-                                    : t("readyIn")}
-                                  {method.description ? ` · ${method.description}` : ""}
-                                </span>
+                                {method.description && (
+                                  <span className="mt-1 block text-2xs text-ink-500">
+                                    {method.description}
+                                  </span>
+                                )}
                               </span>
                             </label>
                           </li>
@@ -512,9 +506,12 @@ export function CheckoutFlow({
             ))}
           </ul>
 
-          <div className="-mx-5 mt-5 border-y border-hairline [&>div]:border-b-0">
-            <FreeShippingBar cart={cart} />
-          </div>
+          {/* Free delivery is for Kuwait only. */}
+          {isKuwait && (
+            <div className="-mx-5 mt-5 border-y border-hairline [&>div]:border-b-0">
+              <FreeShippingBar cart={cart} />
+            </div>
+          )}
           <CartTotalsBlock cart={cart} className="mt-5" chargedInKwd />
         </div>
 

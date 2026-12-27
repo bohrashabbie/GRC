@@ -127,3 +127,20 @@ def invalidate_authz(user_id: int | None = None) -> None:
         cache.invalidate(Namespace.USER_PERMISSIONS, str(user_id))
         cache.invalidate(Namespace.USER_GRANTS, key=None)
     cache.invalidate(Namespace.ROLES)
+
+
+_last_allowed: dict[str, float] = {}
+_last_allowed_lock = threading.Lock()
+
+
+def allow_once(key: str, seconds: float) -> bool:
+    """True the first time in any `seconds` window. Stops a public form being
+    used to flood someone's inbox. Per process, like the rest of this module."""
+    now = time.monotonic()
+    with _last_allowed_lock:
+        for old in [k for k, until in _last_allowed.items() if until <= now]:
+            del _last_allowed[old]
+        if key in _last_allowed:
+            return False
+        _last_allowed[key] = now + seconds
+        return True

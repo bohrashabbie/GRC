@@ -39,6 +39,13 @@ services:
       STOREFRONT_REVALIDATE_SECRET: ${REVALIDATE_SECRET:?Set REVALIDATE_SECRET in .env.vps}
       # Where customers land after paying, and the links in password emails.
       STOREFRONT_BASE_URL: https://${STORE_DOMAIN}
+      ADMIN_BASE_URL: https://${ADMIN_DOMAIN}
+      # Email, for password resets. Empty SMTP_HOST: resets by email are off.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@${STORE_DOMAIN}}
       # Hesabe reaches the API through the same domain: Caddy sends /shop/v1 to it.
       SHOP_API_PUBLIC_URL: https://${STORE_DOMAIN}
       # All optional: leave any empty and only cash on delivery is offered.

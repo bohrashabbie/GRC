@@ -28,6 +28,7 @@ MFA_CHALLENGE_EXPIRE_MINUTES = 5
 # reverse is refused too. One shared secret, two disjoint audiences.
 CUSTOMER_ACCESS_TOKEN_TYPE = "customer_access"
 CUSTOMER_TOKEN_EXPIRE_DAYS = 30
+CUSTOMER_RESET_TYPE = "customer_password_reset"
 
 
 def hash_password(password: str) -> str:
@@ -77,6 +78,35 @@ def decode_customer_access_token(token: str) -> dict:
     if payload.get("typ") != CUSTOMER_ACCESS_TOKEN_TYPE:
         raise AuthenticationError("Invalid token type.")
     return payload
+
+
+def _password_fingerprint(password_hash: str | None) -> str:
+    return hash_token(password_hash or "")[:16]
+
+
+def create_customer_reset_token(customer_id: int, password_hash: str | None) -> str:
+    """A reset link that works once. It is tied to the current password, so
+    using it, or changing the password any other way, kills it."""
+    subject = f"{customer_id}:{_password_fingerprint(password_hash)}"
+    return _encode(
+        subject, CUSTOMER_RESET_TYPE, timedelta(minutes=settings.password_reset_token_expire_minutes)
+    )
+
+
+def customer_id_from_reset_token(token: str) -> int | None:
+    """The account a reset link is for. Check it with reset_token_matches."""
+    try:
+        payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
+    except JWTError:
+        return None
+    if payload.get("typ") != CUSTOMER_RESET_TYPE:
+        return None
+    return int(payload["sub"].split(":")[0])
+
+
+def reset_token_matches(token: str, password_hash: str | None) -> bool:
+    fingerprint = jwt.get_unverified_claims(token)["sub"].split(":")[1]
+    return secrets.compare_digest(fingerprint, _password_fingerprint(password_hash))
 
 
 def create_refresh_token(subject: str) -> str:

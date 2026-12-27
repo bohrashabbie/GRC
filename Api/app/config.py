@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     # Where a password-reset link points. Must be the public storefront origin,
     # not the API's — the link is opened by a person, not by this service.
     storefront_base_url: str = "http://localhost:3100"
+    # The same, for staff resetting theirs.
+    admin_base_url: str = "http://localhost:3000"
 
     # Hesabe. Leave any of these empty and online payment simply is not offered.
     # hesabe_base_url is https://api.hesabe.com, or https://sandbox.hesabe.com
@@ -62,9 +64,8 @@ class Settings(BaseSettings):
     # webhooks here, so unlike storefront_base_url it must be the API's origin.
     shop_api_public_url: str = "http://localhost:8000"
 
-    # Mail. With no host configured the mailer logs the message instead of
-    # sending it, so the flow is exercisable in development without a relay and
-    # nothing silently pretends to have delivered an email.
+    # Mail. With no host, development writes messages to the log, and production
+    # says plainly that password reset by email is not available.
     smtp_host: str | None = None
     smtp_port: int = 587
     smtp_username: str | None = None

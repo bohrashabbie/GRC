@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod"
 import { ArrowLeft, MailCheck } from "lucide-react"
-import { useTranslations } from "next-intl"
+import { useLocale, useTranslations } from "next-intl"
 import { useState } from "react"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
@@ -34,6 +34,7 @@ type FormValues = { email: string }
 export default function ForgotPasswordPage() {
   const t = useTranslations("auth")
   const c = useTranslations("common")
+  const locale = useLocale()
   const schema = useForgotSchema()
   const [sent, setSent] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
@@ -50,11 +51,16 @@ export default function ForgotPasswordPage() {
       // the bearer-token client.
       const response = await fetch(`${API_BASE_URL}/auth/password-reset/request`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        // The email is written in this language.
+        headers: { "Content-Type": "application/json", "Accept-Language": locale },
         body: JSON.stringify({ email: values.email }),
       })
-      if (!response.ok && response.status !== 202) {
-        throw new Error(`Request failed (${response.status})`)
+      if (!response.ok) {
+        const body = await response.json().catch(() => null)
+        setFormError(
+          body?.code === "email_unavailable" ? t("resetUnavailable") : c("unknownError")
+        )
+        return
       }
       // The API always returns 202 whether or not the address exists, so the
       // UI must not reveal it either.

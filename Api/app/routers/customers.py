@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -45,15 +45,7 @@ def list_customers(
         stmt = stmt.where(Customer.is_active == is_active)
 
     if q and q.strip():
-        needle = f"%{q.strip()}%"
-        stmt = stmt.where(
-            or_(
-                Customer.first_name.ilike(needle),
-                Customer.last_name.ilike(needle),
-                Customer.email.ilike(needle),
-                Customer.phone_e164.ilike(needle),
-            )
-        )
+        stmt = stmt.where(customer_service.search_filter(q))
 
     has_order = select(Order.id).where(
         Order.customer_id == Customer.id, Order.status != "cancelled"

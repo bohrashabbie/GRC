@@ -53,7 +53,7 @@ def list_users(
     db: Session = Depends(get_db),
     _user=Depends(require("user.view")),
 ) -> dict:
-    stmt = select(User)
+    stmt = select(User).where(User.deleted_at.is_(None))
     if is_active is not None:
         stmt = stmt.where(User.is_active == is_active)
     items, next_cursor = paginate(db, stmt, User, cursor, limit)
@@ -73,10 +73,10 @@ def update_user(
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
-def deactivate_user(
+def remove_user(
     user_id: int, db: Session = Depends(get_db), current_user: User = Depends(require("user.update"))
 ) -> None:
-    auth_service.deactivate_user(db, user_id, current_user.id)
+    auth_service.remove_user(db, user_id, current_user.id)
 
 
 @router.get("/{user_id}/roles", response_model=list[UserRoleAssignmentOut])

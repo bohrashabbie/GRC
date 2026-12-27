@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, status
 from sqlalchemy.orm import Session
 
-from app.database import get_db
+from app import mailer
+from app.database import get_db, run_with_session
+from app.middleware.error import BusinessRuleError
 from app.schemas.auth import (
     LoginRequest,
     LoginResponse,
@@ -15,6 +17,7 @@ from app.schemas.auth import (
     RefreshResponse,
 )
 from app.services import auth_service
+from app.services.shop_service import locale_from_header
 
 router = APIRouter()
 
@@ -61,9 +64,23 @@ def logout(payload: LogoutRequest, db: Session = Depends(get_db)) -> None:
 
 @router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED)
 def request_password_reset(
-    payload: PasswordResetRequest, request: Request, db: Session = Depends(get_db)
+    payload: PasswordResetRequest,
+    request: Request,
+    background: BackgroundTasks,
+    accept_language: str | None = Header(None),
 ) -> dict:
-    auth_service.request_password_reset(db, payload.email, ip=_client_ip(request))
+    if not mailer.is_enabled():
+        raise BusinessRuleError(
+            "Password reset by email is not set up yet. Ask an owner for help.",
+            code="email_unavailable",
+        )
+    background.add_task(
+        run_with_session,
+        auth_service.request_password_reset,
+        payload.email,
+        _client_ip(request),
+        locale_from_header(accept_language),
+    )
     return {"message": "If that email is registered, a reset link has been sent."}
 
 

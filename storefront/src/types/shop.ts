@@ -418,9 +418,8 @@ export interface ShippingMethod {
   name: string;
   description: string | null;
   price: Money;
-  /** Null when the method has no promised window (e.g. store pickup). */
-  estimated_days: { min: number; max: number } | null;
-  carrier_name: string | null;
+  /** Which addresses this is for: inside Kuwait, or the other Gulf countries. */
+  scope: "kuwait" | "international";
 }
 
 export type PaymentMethodCode = "online";

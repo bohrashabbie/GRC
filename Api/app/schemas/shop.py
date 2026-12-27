@@ -128,6 +128,16 @@ class RegisterIn(BaseModel):
     accepts_marketing: bool = False
 
 
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordIn(BaseModel):
+    token: str = Field(min_length=1, max_length=1000)
+    # Length checked in the service, so it comes back as a branchable code.
+    new_password: str = Field(min_length=1, max_length=200)
+
+
 class LoginIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=200)

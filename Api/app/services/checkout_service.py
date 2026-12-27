@@ -58,10 +58,14 @@ DEFAULT_SHIPPING_RATES: dict[str, Decimal] = {
     "standard": Decimal("25.00"),
     "express": Decimal("45.00"),
     "pickup": Decimal("0.00"),
+    "international": Decimal("25.00"),
 }
 SHIPPING_METHODS = DEFAULT_SHIPPING_RATES  # the set of valid method ids
 DEFAULT_FREE_SHIPPING_THRESHOLD = Decimal("25.00")
 FREE_SHIPPING_METHOD = "standard"
+# The only method for an address outside Kuwait, and never one inside it: its
+# own price, and never free.
+INTERNATIONAL_METHOD = "international"
 
 
 def shipping_rate(db: Session, method_id: str) -> Decimal:
@@ -198,6 +202,11 @@ def create_order(
         raise BusinessRuleError(
             "Store pickup is only available for addresses in Kuwait.",
             code="pickup_kuwait_only",
+        )
+    if (country != "KW") != (data.shipping_method_id == INTERNATIONAL_METHOD):
+        raise BusinessRuleError(
+            "Please choose the delivery option again: it does not match the delivery country.",
+            code="shipping_country_mismatch",
         )
     if len(data.lines) > MAX_LINES_PER_ORDER:
         raise BusinessRuleError(

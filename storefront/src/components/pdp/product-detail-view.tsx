@@ -24,9 +24,11 @@ import type { ProductDetail } from "@/types/shop";
 export function ProductDetailView({
   product,
   freeShippingFrom,
+  shippingText,
 }: {
   product: ProductDetail;
   freeShippingFrom: string;
+  shippingText?: string;
 }) {
   const t = useTranslations("pdp");
   const tProduct = useTranslations("product");
@@ -173,7 +175,12 @@ export function ProductDetailView({
           <WishlistButton productId={product.id} className="size-13 border border-hairline-strong" />
         </div>
 
-        <ProductAccordion product={product} locale={locale} freeShippingFrom={freeShippingFrom} />
+        <ProductAccordion
+          product={product}
+          locale={locale}
+          freeShippingFrom={freeShippingFrom}
+          shippingText={shippingText}
+        />
       </div>
     </div>
   );

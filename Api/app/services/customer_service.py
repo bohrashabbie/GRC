@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.middleware.error import NotFoundError
@@ -11,6 +11,32 @@ from app.models.orders import Order
 # An order that has not reached the end of its life yet — what staff mean by
 # "pending orders": something is owed to this customer.
 OPEN_ORDER_STATUSES = ("pending", "confirmed", "processing")
+
+
+def search_filter(q: str):
+    """Every word must match somewhere: "Abbas Kuwait" finds first name Abbas,
+    last name Kuwait, which no single column holds. A phone number matches
+    however it was spaced."""
+    digits = "".join(ch for ch in q if ch.isdigit())
+    words = and_(
+        *(
+            or_(
+                *(
+                    column.icontains(word, autoescape=True)
+                    for column in (
+                        Customer.first_name,
+                        Customer.last_name,
+                        Customer.email,
+                        Customer.phone_e164,
+                    )
+                )
+            )
+            for word in q.split()
+        )
+    )
+    if len(digits) >= 4 and not any(ch.isalpha() for ch in q):
+        return or_(words, Customer.phone_e164.contains(digits))
+    return words
 
 
 def attach_order_summary(db: Session, customers: list) -> None:

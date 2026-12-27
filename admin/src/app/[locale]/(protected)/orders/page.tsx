@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/select"
 import { Breadcrumbs } from "@/components/breadcrumbs"
 import { DataTable } from "@/components/data-table"
+import { InternationalBadge } from "@/components/orders/international-badge"
 import { PageHeader } from "@/components/page-header"
 import { StatusBadge } from "@/components/status-badge"
 import { RequireRoutePermission } from "@/components/permission/require-route-permission"
@@ -79,9 +80,12 @@ function OrdersContent() {
       accessorKey: "order_number",
       header: t("columns.orderNumber"),
       cell: ({ row }) => (
-        <code className="text-xs font-medium text-foreground">
-          {row.original.order_number}
-        </code>
+        <div className="flex items-center gap-2">
+          <code className="text-xs font-medium text-foreground">
+            {row.original.order_number}
+          </code>
+          <InternationalBadge order={row.original} />
+        </div>
       ),
     },
     {

@@ -1,7 +1,10 @@
 "use client"
 
 import type { ColumnDef } from "@tanstack/react-table"
+import { useQueryClient } from "@tanstack/react-query"
 import { useFormatter, useTranslations } from "next-intl"
+import { useState } from "react"
+import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
 import {
@@ -12,13 +15,18 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Breadcrumbs } from "@/components/breadcrumbs"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { DataTable } from "@/components/data-table"
+import { RowActions } from "@/components/row-actions"
 import { CreateUserDialog } from "@/components/users/create-user-dialog"
 import { RequireRoutePermission } from "@/components/permission/require-route-permission"
 import { RequirePermission } from "@/components/permission/require-permission"
 import { useCursorList } from "@/hooks/use-cursor-list"
 import { useQueryParam } from "@/hooks/use-query-param"
+import { usePermission } from "@/hooks/use-permission"
 import { usersApi } from "@/lib/api/endpoints"
+import { getErrorMessage } from "@/lib/api/error-message"
+import { useAuth } from "@/providers/auth-provider"
 import { queryKeys } from "@/lib/query/keys"
 import { PERMISSIONS } from "@/lib/permissions"
 import { useRouter } from "@/i18n/navigation"
@@ -45,6 +53,22 @@ function UsersPageContent() {
   const c = useTranslations("common")
   const format = useFormatter()
   const router = useRouter()
+
+  const queryClient = useQueryClient()
+  const { user: me } = useAuth()
+  const canUpdate = usePermission(PERMISSIONS.userUpdate)
+  const [removing, setRemoving] = useState<UserOut | null>(null)
+
+  async function handleRemove(user: UserOut) {
+    try {
+      await usersApi.remove(user.id)
+      await queryClient.invalidateQueries({ queryKey: queryKeys.users.all })
+      toast.success(t("deleted", { name: user.full_name }))
+    } catch (error) {
+      toast.error(getErrorMessage(error, c("unknownError")))
+      throw error
+    }
+  }
 
   const [statusParam, setStatusParam] = useQueryParam("status")
   const status = (statusParam as StatusFilter) ?? "all"
@@ -102,6 +126,21 @@ function UsersPageContent() {
       cell: ({ row }) =>
         format.dateTime(new Date(row.original.created_at), "short"),
     },
+    {
+      id: "actions",
+      header: c("actions"),
+      cell: ({ row }) => (
+        <RowActions
+          onEdit={() => router.push(`/users/${row.original.id}`)}
+          // Nobody can delete the account they are signed in with.
+          onDelete={
+            canUpdate && row.original.id !== me?.id
+              ? () => setRemoving(row.original)
+              : undefined
+          }
+        />
+      ),
+    },
   ]
 
   return (
@@ -150,6 +189,17 @@ function UsersPageContent() {
         isFetchingNextPage={isFetchingNextPage}
         onLoadMore={() => fetchNextPage()}
       />
+
+      {removing && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setRemoving(null)}
+          title={t("deleteTitle", { name: removing.full_name })}
+          description={t("deleteDescription")}
+          confirmLabel={c("delete")}
+          onConfirm={() => handleRemove(removing)}
+        />
+      )}
     </div>
   )
 }
